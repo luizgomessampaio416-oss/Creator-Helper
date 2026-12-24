@@ -1,12 +1,10 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/modify/LevelEditorLayer.hpp>
-#include <Geode/modify/EditorPauseLayer.hpp>
 #include <Geode/modify/SetGroupIDLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -14,87 +12,21 @@
 
 using namespace geode::prelude;
 
-static std::set<std::string> g_previewedPortalKeys;
-static std::string g_currentLevelKey;
 static int g_capturedCustomFilterID = 0;
 static bool g_forceSelectFilterActive = false;
 
-// Estado real sincronizado direto com os toggles TRACE OUT e TRACE IN do SetGroupIDLayer
 static bool g_traceOutActive = false;
 static bool g_traceInActive = false;
 
-static std::string makePortalKey(GameObject* obj) {
-    if (!obj) return "";
-    int ix = static_cast<int>(std::round(obj->getPositionX() * 10.0f));
-    int iy = static_cast<int>(std::round(obj->getPositionY() * 10.0f));
-    return std::to_string(obj->m_objectID) + "_" + std::to_string(ix) + "_" + std::to_string(iy);
-}
-
-static std::string makeLevelSaveKey(GJGameLevel* level) {
-    if (!level) return "preview_default";
-    std::string name = level->m_levelName.empty() ? "unnamed" : level->m_levelName;
-    return "preview_" + std::to_string(level->m_levelID.value()) + "_" + name;
-}
-
-static void loadLevelPreviews(GJGameLevel* level) {
-    g_previewedPortalKeys.clear();
-    g_currentLevelKey = makeLevelSaveKey(level);
-    auto saved = Mod::get()->getSavedValue<std::vector<std::string>>(g_currentLevelKey);
-    for (auto const& k : saved) {
-        g_previewedPortalKeys.insert(k);
-    }
-}
-
-static void saveLevelPreviews() {
-    if (g_currentLevelKey.empty()) return;
-    std::vector<std::string> list(g_previewedPortalKeys.begin(), g_previewedPortalKeys.end());
-    Mod::get()->setSavedValue(g_currentLevelKey, list);
-}
-
-static bool isBoundedGamemodePortal(int id, float& outHeight) {
-    switch (id) {
-        case 13:   // Ship Portal (10 blocos = 300)
-        case 111:  // UFO Portal (10 blocos = 300)
-        case 1331: // Wave Portal (10 blocos = 300)
-        case 1933: // Swing Portal (10 blocos = 300)
-            outHeight = 300.0f;
-            return true;
-        case 47:   // Ball Portal (8 blocos = 240)
-        case 660:  // Spider Portal (8 blocos = 240)
-            outHeight = 240.0f;
-            return true;
-        default:
-            return false;
-    }
-}
-
 static bool isActualTriggerID(int id) {
-    if (id == 31) return false;
-    return true;
+    return id != 31;
 }
 
 static std::string getTriggerFriendlyName(int id) {
     switch (id) {
-        case 22:   return "Transitions (22)";
-        case 23:   return "Transitions (23)";
-        case 24:   return "Transitions (24)";
-        case 25:   return "Transitions (25)";
-        case 26:   return "Transitions (26)";
-        case 27:   return "Transitions (27)";
-        case 28:   return "Transitions (28)";
         case 29:   return "Color (BG)";
         case 30:   return "Color (Ground)";
-        case 32:   return "Enable Ghost Trail";
-        case 33:   return "Disable Ghost Trail";
-        case 55:   return "Transitions (55)";
-        case 56:   return "Transitions (56)";
-        case 57:   return "Transitions (57)";
-        case 58:   return "Transitions (58)";
-        case 59:   return "Transitions (59)";
         case 105:  return "Color (Obj)";
-        case 201:  return "Scale / Zoom Legacy";
-        case 202:  return "Scale / Zoom Legacy";
-        case 203:  return "Scale / Zoom Legacy";
         case 744:  return "Color (3DL)";
         case 899:  return "Color";
         case 900:  return "Color (Ground 2)";
@@ -247,12 +179,8 @@ protected:
                         }
                     }
                     if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
-                        if (eff->m_targetGroupID > 0) {
-                            groupObjectCounts[eff->m_targetGroupID] = 0;
-                        }
-                        if (eff->m_centerGroupID > 0) {
-                            groupObjectCounts[eff->m_centerGroupID] = 0;
-                        }
+                        if (eff->m_targetGroupID > 0) groupObjectCounts[eff->m_targetGroupID] = 0;
+                        if (eff->m_centerGroupID > 0) groupObjectCounts[eff->m_centerGroupID] = 0;
                     }
                 }
             }
@@ -262,9 +190,7 @@ protected:
             for (auto* obj : CCArrayExt<GameObject*>(lel->m_objects)) {
                 if (!obj) continue;
                 for (auto& [gid, count] : groupObjectCounts) {
-                    if (objectHasGroup(obj, gid)) {
-                        count++;
-                    }
+                    if (objectHasGroup(obj, gid)) count++;
                 }
             }
         }
@@ -321,11 +247,8 @@ protected:
             float y = contentH - 14.0f - static_cast<float>(i) * lineHeight;
             lbl->setPosition({scrollW * 0.5f, y});
 
-            if (i == 0) {
-                lbl->setColor({255, 230, 80});
-            } else if (!lines[i].empty() && lines[i][0] == '[') {
-                lbl->setColor({100, 220, 255});
-            }
+            if (i == 0) lbl->setColor({255, 230, 80});
+            else if (!lines[i].empty() && lines[i][0] == '[') lbl->setColor({100, 220, 255});
             scroll->m_contentLayer->addChild(lbl);
         }
 
@@ -347,47 +270,41 @@ public:
     }
 };
 
-// Sincroniza diretamente com os toggles TRACE OUT e TRACE IN da barra lateral do SetGroupIDLayer
+// Intercepta diretamente os cliques nos botoes TRACE OUT e TRACE IN da janela Edit Group
 class $modify(CreatorHelperSetGroupIDLayer, SetGroupIDLayer) {
-    void syncTraceToggles() {
+    void updateTraceStatesFromMenu() {
         if (!m_buttonMenu) return;
+        std::vector<CCMenuItemToggler*> rightToggles;
         for (auto* node : CCArrayExt<CCNode*>(m_buttonMenu->getChildren())) {
-            auto toggler = typeinfo_cast<CCMenuItemToggler*>(node);
-            if (!toggler) continue;
-            std::string id = toggler->getID();
-            if (id.find("trace-out") != std::string::npos) {
-                g_traceOutActive = toggler->isToggled();
-            } else if (id.find("trace-in") != std::string::npos) {
-                g_traceInActive = toggler->isToggled();
+            if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
+                // Os toggles da barra lateral direita ficam na posicao X positiva (> 150 em relacao ao centro)
+                if (toggler->getPositionX() > 140.0f) {
+                    rightToggles.push_back(toggler);
+                }
             }
+        }
+        // Ordena de cima para baixo (Y maior -> Y menor): [0] Preview, [1] Playback, [2] Trace Out, [3] Trace In
+        std::sort(rightToggles.begin(), rightToggles.end(), [](auto* a, auto* b) {
+            return a->getPositionY() > b->getPositionY();
+        });
+
+        if (rightToggles.size() >= 4) {
+            g_traceOutActive = rightToggles[2]->isToggled();
+            g_traceInActive = rightToggles[3]->isToggled();
         }
     }
 
     $override
     bool init(GameObject* obj, CCArray* objs) {
         if (!SetGroupIDLayer::init(obj, objs)) return false;
-        this->syncTraceToggles();
+        this->updateTraceStatesFromMenu();
         return true;
     }
 
     $override
     void onClose(CCObject* sender) {
-        this->syncTraceToggles();
+        this->updateTraceStatesFromMenu();
         SetGroupIDLayer::onClose(sender);
-    }
-};
-
-class $modify(CreatorHelperEditorPauseLayer, EditorPauseLayer) {
-    $override
-    void onSaveAndExit(CCObject* sender) {
-        saveLevelPreviews();
-        EditorPauseLayer::onSaveAndExit(sender);
-    }
-
-    $override
-    void onSaveAndPlay(CCObject* sender) {
-        saveLevelPreviews();
-        EditorPauseLayer::onSaveAndPlay(sender);
     }
 };
 
@@ -401,11 +318,11 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         bool m_isFilteringSelection = false;
     };
 
-    bool isAnySelectedPortalPreviewed() {
+    bool isAnySelectedNativePreviewed() {
         auto selected = this->getSelectedObjects();
         if (!selected) return false;
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
-            if (obj && g_previewedPortalKeys.count(makePortalKey(obj)) > 0) {
+            if (obj && obj->m_isPreview) {
                 return true;
             }
         }
@@ -414,9 +331,9 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
     void updatePreviewButtonVisual() {
         if (!m_fields->m_previewBtn) return;
-        bool active = this->isAnySelectedPortalPreviewed();
+        bool active = this->isAnySelectedNativePreviewed();
         auto newSpr = CCSprite::createWithSpriteFrameName(active ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png");
-        newSpr->setScale(0.68f);
+        newSpr->setScale(0.65f);
         m_fields->m_previewBtn->setNormalImage(newSpr);
     }
 
@@ -446,38 +363,32 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         )->show();
     }
 
-    void onToggleObjectPreview(CCObject*) {
+    // Ativa a funcao NATIVA do jogo (obj->m_isPreview) nos objetos selecionados!
+    void onToggleNativePreview(CCObject*) {
         auto selected = this->getSelectedObjects();
         if (!selected || selected->count() == 0) {
-            Notification::create("Selecione um portal primeiro!", NotificationIcon::Warning, 1.0f)->show();
+            Notification::create("Selecione um portal/objeto primeiro!", NotificationIcon::Warning, 1.0f)->show();
             return;
         }
 
-        int toggledCount = 0;
-        bool turnOn = !this->isAnySelectedPortalPreviewed();
-
+        bool turnOn = !this->isAnySelectedNativePreviewed();
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
             if (!obj) continue;
-            float dummyH = 0.0f;
-            if (isBoundedGamemodePortal(obj->m_objectID, dummyH)) {
-                std::string key = makePortalKey(obj);
-                if (turnOn) {
-                    g_previewedPortalKeys.insert(key);
-                } else {
-                    g_previewedPortalKeys.erase(key);
-                }
-                toggledCount++;
+            obj->m_isPreview = turnOn;
+            if (m_editorLayer) {
+                m_editorLayer->updateObjectLabel(obj);
             }
         }
 
-        if (toggledCount == 0) {
-            Notification::create("Nenhum portal de modo selecionado!", NotificationIcon::Warning, 1.0f)->show();
-            return;
+        // Atualiza a camada de preview nativa do editor
+        if (m_editorLayer) {
+            m_editorLayer->m_previewMode = true;
+            m_editorLayer->updatePreviewParticles();
         }
 
         updatePreviewButtonVisual();
         Notification::create(
-            turnOn ? "Portal Preview: ON" : "Portal Preview: OFF",
+            turnOn ? "Native Preview: ON" : "Native Preview: OFF",
             NotificationIcon::Info,
             0.8f
         )->show();
@@ -522,18 +433,12 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         for (auto* obj : CCArrayExt<GameObject*>(objs)) {
             if (!obj) continue;
 
-            if (filterObjEnabled && obj->m_objectID != filterObjectID) {
-                continue;
-            }
-            if (filterGrpEnabled && filterGroupID > 0 && !objectHasGroup(obj, filterGroupID)) {
-                continue;
-            }
+            if (filterObjEnabled && obj->m_objectID != filterObjectID) continue;
+            if (filterGrpEnabled && filterGroupID > 0 && !objectHasGroup(obj, filterGroupID)) continue;
             if (filterColEnabled && filterColorID > 0) {
                 int baseCol = obj->m_baseColor ? obj->m_baseColor->m_colorID : 0;
                 int detailCol = obj->m_detailColor ? obj->m_detailColor->m_colorID : 0;
-                if (baseCol != filterColorID && detailCol != filterColorID) {
-                    continue;
-                }
+                if (baseCol != filterColorID && detailCol != filterColorID) continue;
             }
             filtered->addObject(obj);
         }
@@ -544,7 +449,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
     bool init(LevelEditorLayer* editorLayer) {
         g_capturedCustomFilterID = 0;
         g_forceSelectFilterActive = false;
-        loadLevelPreviews(editorLayer ? editorLayer->m_level : nullptr);
         if (!EditorUI::init(editorLayer)) return false;
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
@@ -571,19 +475,21 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        // Visual nativo identico ao SetGroupIDLayer: texto dourado "PREVIEW" + caixinha GJ_checkOff/On
+        // Alinhado exatamente na coluna abaixo do REPLACE SELECTED (X = winSize.width - 122.0f)
+        float colX = winSize.width - 122.0f;
+
         auto previewLabel = CCLabelBMFont::create("PREVIEW", "goldFont.fnt");
-        previewLabel->setScale(0.32f);
-        previewLabel->setPosition({winSize.width - 134.0f, winSize.height - 102.0f});
+        previewLabel->setScale(0.30f);
+        previewLabel->setPosition({colX, winSize.height - 102.0f});
         previewLabel->setID("portal-preview-label"_spr);
         sideMenu->addChild(previewLabel);
 
         auto checkSpr = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
-        checkSpr->setScale(0.68f);
+        checkSpr->setScale(0.65f);
         auto previewBtn = CCMenuItemSpriteExtra::create(
-            checkSpr, this, menu_selector(CreatorHelperEditorUI::onToggleObjectPreview)
+            checkSpr, this, menu_selector(CreatorHelperEditorUI::onToggleNativePreview)
         );
-        previewBtn->setPosition({winSize.width - 134.0f, winSize.height - 118.0f});
+        previewBtn->setPosition({colX, winSize.height - 118.0f});
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
@@ -593,7 +499,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto filterBtn = CCMenuItemSpriteExtra::create(
             filterSpr, this, menu_selector(CreatorHelperEditorUI::onToggleSelectFilter)
         );
-        filterBtn->setPosition({winSize.width - 134.0f, winSize.height - 144.0f});
+        filterBtn->setPosition({colX, winSize.height - 144.0f});
         filterBtn->setID("select-filter-btn"_spr);
         sideMenu->addChild(filterBtn);
         m_fields->m_filterBtn = filterBtn;
@@ -604,9 +510,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
     $override
     void selectObject(GameObject* obj, bool ignoreFilters) {
-        if (obj) {
-            g_capturedCustomFilterID = obj->m_objectID;
-        }
+        if (obj) g_capturedCustomFilterID = obj->m_objectID;
         EditorUI::selectObject(obj, ignoreFilters);
         this->updatePreviewButtonVisual();
     }
@@ -641,9 +545,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 if (filtered->count() != sel->count()) {
                     m_fields->m_isFilteringSelection = true;
                     this->deselectAll();
-                    if (filtered->count() > 0) {
-                        this->selectObjects(filtered, true);
-                    }
+                    if (filtered->count() > 0) this->selectObjects(filtered, true);
                     m_fields->m_isFilteringSelection = false;
                 }
             }
@@ -660,9 +562,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 if (filtered->count() != sel->count()) {
                     m_fields->m_isFilteringSelection = true;
                     this->deselectAll();
-                    if (filtered->count() > 0) {
-                        this->selectObjects(filtered, true);
-                    }
+                    if (filtered->count() > 0) this->selectObjects(filtered, true);
                     m_fields->m_isFilteringSelection = false;
                 }
             }
@@ -675,14 +575,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
     struct Fields {
         CCDrawNode* m_helperDraw = nullptr;
     };
-
-    $override
-    void removeObject(GameObject* obj, bool noUndo) {
-        if (obj) {
-            g_previewedPortalKeys.erase(makePortalKey(obj));
-        }
-        LevelEditorLayer::removeObject(obj, noUndo);
-    }
 
     $override
     void updateVisibility(float dt) {
@@ -712,33 +604,7 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         drawNode->clear();
 
         if (!Mod::get()->getSettingValue<bool>("enabled")) return;
-
-        bool doPortalPreview = Mod::get()->getSettingValue<bool>("portal-preview");
-        bool doStaticTrace = Mod::get()->getSettingValue<bool>("static-camera-trace");
-
-        // 1. Preview infinito para esquerda e direita
-        if (doPortalPreview && !g_previewedPortalKeys.empty() && m_objects) {
-            for (auto* obj : CCArrayExt<GameObject*>(m_objects)) {
-                if (!obj) continue;
-                float boundHeight = 0.0f;
-                if (!isBoundedGamemodePortal(obj->m_objectID, boundHeight)) continue;
-                if (g_previewedPortalKeys.count(makePortalKey(obj)) == 0) continue;
-
-                CCPoint pos = obj->getPosition();
-                float halfH = boundHeight * 0.5f;
-                float botY = std::floor((pos.y - halfH + 15.0f) / 30.0f) * 30.0f;
-                float topY = botY + boundHeight;
-                float startX = pos.x - 2500.0f;
-                float endX = pos.x + 2500.0f;
-
-                ccColor4F borderCol = ccc4f(0.4f, 0.85f, 1.0f, 0.85f);
-                drawNode->drawSegment(ccp(startX, topY), ccp(endX, topY), 1.0f, borderCol);
-                drawNode->drawSegment(ccp(startX, botY), ccp(endX, botY), 1.0f, borderCol);
-            }
-        }
-
-        // 2. Trace Out e Trace In sincronizados com os toggles reais do SetGroupIDLayer
-        if (!m_editorUI || !doStaticTrace || !m_objects) return;
+        if (!m_editorUI || !Mod::get()->getSettingValue<bool>("static-camera-trace") || !m_objects) return;
 
         auto selected = m_editorUI->getSelectedObjects();
         if (!selected || selected->count() == 0) return;
