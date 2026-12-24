@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/modify/LevelEditorLayer.hpp>
+#include <Geode/modify/EditorPauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
 #include <map>
@@ -12,9 +13,9 @@
 
 using namespace geode::prelude;
 
-// Guarda a chave unica (id + x + y) dos portais com preview ativo no level atual
 static std::set<std::string> g_previewedPortalKeys;
 static std::string g_currentLevelKey;
+static int g_capturedCustomFilterID = 0;
 
 static std::string makePortalKey(GameObject* obj) {
     if (!obj) return "";
@@ -46,14 +47,14 @@ static void saveLevelPreviews() {
 
 static bool isBoundedGamemodePortal(int id, float& outHeight) {
     switch (id) {
-        case 13:   // Ship Portal (10 blocos)
-        case 111:  // UFO Portal (10 blocos)
-        case 1331: // Wave Portal (10 blocos)
-        case 1933: // Swing Portal (10 blocos)
+        case 13:   // Ship Portal (10 blocos = 300)
+        case 111:  // UFO Portal (10 blocos = 300)
+        case 1331: // Wave Portal (10 blocos = 300)
+        case 1933: // Swing Portal (10 blocos = 300)
             outHeight = 300.0f;
             return true;
-        case 47:   // Ball Portal (8 blocos)
-        case 660:  // Spider Portal (8 blocos)
+        case 47:   // Ball Portal (8 blocos = 240)
+        case 660:  // Spider Portal (8 blocos = 240)
             outHeight = 240.0f;
             return true;
         default:
@@ -331,6 +332,14 @@ public:
     }
 };
 
+class $modify(CreatorHelperEditorPauseLayer, EditorPauseLayer) {
+    $override
+    void saveLevel() {
+        saveLevelPreviews();
+        EditorPauseLayer::saveLevel();
+    }
+};
+
 class $modify(CreatorHelperEditorUI, EditorUI) {
     struct Fields {
         CCMenu* m_topMenu = nullptr;
@@ -388,7 +397,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             return;
         }
 
-        saveLevelPreviews();
+        // Nao salva no disco aqui: so salva quando o usuario clicar em Save no EditorPauseLayer!
         updatePreviewButtonVisual();
         Notification::create(
             turnOn ? "Portal Preview: ON" : "Portal Preview: OFF",
@@ -411,21 +420,17 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         auto gm = GameManager::sharedState();
-        bool customFilterActive = gm->getGameVariable("0068");
-        bool staticFilterActive = gm->getGameVariable("0064");
-        int filterObjectID = gm->getIntGameVariable("0005");
+        // Checa o modo de filtro do GD: 0004 (int) = 0 (None), 1 (Static), 2 (Custom)
+        int filterMode = gm->getIntGameVariable("0004");
+        bool customFilterActive = gm->getGameVariable("0068") || (filterMode == 2);
+        bool staticFilterActive = gm->getGameVariable("0064") || (filterMode == 1);
 
-        if (filterObjectID <= 0 && (customFilterActive || staticFilterActive)) {
-            if (auto curSel = this->getSelectedObjects()) {
-                if (curSel->count() == 1) {
-                    if (auto single = typeinfo_cast<GameObject*>(curSel->objectAtIndex(0))) {
-                        filterObjectID = single->m_objectID;
-                    }
-                }
-            }
+        int filterObjectID = gm->getIntGameVariable("0005");
+        if (filterObjectID <= 0 && g_capturedCustomFilterID > 0) {
+            filterObjectID = g_capturedCustomFilterID;
         }
 
-        bool filterObjEnabled = (customFilterActive || staticFilterActive || filterObjectID > 0) && (filterObjectID > 0);
+        bool filterObjEnabled = (customFilterActive || staticFilterActive) && (filterObjectID > 0);
 
         bool filterGrpEnabled = gm->getGameVariable("0065");
         int filterGroupID = gm->getIntGameVariable("0006");
@@ -461,6 +466,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
     $override
     bool init(LevelEditorLayer* editorLayer) {
+        g_capturedCustomFilterID = 0;
         loadLevelPreviews(editorLayer ? editorLayer->m_level : nullptr);
         if (!EditorUI::init(editorLayer)) return false;
 
@@ -503,6 +509,9 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
     $override
     void selectObject(GameObject* obj, bool ignoreFilters) {
+        if (obj) {
+            g_capturedCustomFilterID = obj->m_objectID;
+        }
         EditorUI::selectObject(obj, ignoreFilters);
         this->updatePreviewButtonVisual();
     }
@@ -575,9 +584,7 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
     $override
     void removeObject(GameObject* obj, bool noUndo) {
         if (obj) {
-            if (g_previewedPortalKeys.erase(makePortalKey(obj)) > 0) {
-                saveLevelPreviews();
-            }
+            g_previewedPortalKeys.erase(makePortalKey(obj));
         }
         LevelEditorLayer::removeObject(obj, noUndo);
     }
@@ -614,7 +621,7 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         bool doPortalPreview = Mod::get()->getSettingValue<bool>("portal-preview");
         bool doStaticTrace = Mod::get()->getSettingValue<bool>("static-camera-trace");
 
-        // 1. Desenha o Preview individual dos portais salvos neste level (persiste ao sair e voltar no editor)
+        // 1. Preview limpo e alinhado aos blocos (linhas finas de teto/chao sem mancha ciano forte)
         if (doPortalPreview && !g_previewedPortalKeys.empty() && m_objects) {
             for (auto* obj : CCArrayExt<GameObject*>(m_objects)) {
                 if (!obj) continue;
@@ -624,34 +631,27 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
 
                 CCPoint pos = obj->getPosition();
                 float halfH = boundHeight * 0.5f;
-                float botY = std::round((pos.y - halfH) / 30.0f) * 30.0f;
+                float botY = std::floor((pos.y - halfH + 15.0f) / 30.0f) * 30.0f;
                 float topY = botY + boundHeight;
                 float startX = pos.x;
                 float endX = pos.x + 2500.0f;
 
-                CCPoint poly[4] = {
-                    ccp(startX, botY),
-                    ccp(startX, topY),
-                    ccp(endX, topY),
-                    ccp(endX, botY)
-                };
-                drawNode->drawPolygon(poly, 4, ccc4f(0.15f, 0.55f, 1.0f, 0.14f), 0.0f, ccc4f(0, 0, 0, 0));
-
-                ccColor4F borderCol = ccc4f(0.85f, 0.95f, 1.0f, 0.9f);
-                drawNode->drawSegment(ccp(startX, topY), ccp(endX, topY), 1.3f, borderCol);
-                drawNode->drawSegment(ccp(startX, botY), ccp(endX, botY), 1.3f, borderCol);
+                ccColor4F borderCol = ccc4f(0.4f, 0.85f, 1.0f, 0.85f);
+                drawNode->drawSegment(ccp(startX, topY), ccp(endX, topY), 1.0f, borderCol);
+                drawNode->drawSegment(ccp(startX, botY), ccp(endX, botY), 1.0f, borderCol);
             }
         }
 
-        // 2. Trace Out (0074) e Trace In (0075) para Static Camera (ID 1914)
+        // 2. Trace Out e Trace In para Static Camera (ID 1914)
+        // Checa as variaveis nativas de Trace Out / Trace In do editor (0056, 0057, 0074, 0075, 0076)
         if (!m_editorUI || !doStaticTrace || !m_objects) return;
 
         auto selected = m_editorUI->getSelectedObjects();
         if (!selected || selected->count() == 0) return;
 
         auto gm = GameManager::sharedState();
-        bool traceOut = gm->getGameVariable("0074");
-        bool traceIn = gm->getGameVariable("0075");
+        bool traceOut = gm->getGameVariable("0074") || gm->getGameVariable("0056") || gm->getGameVariable("0076");
+        bool traceIn = gm->getGameVariable("0075") || gm->getGameVariable("0057") || gm->getGameVariable("0077");
 
         if (!traceOut && !traceIn) return;
 
@@ -670,8 +670,8 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
                             if (!target || target == obj) continue;
                             if ((g1 > 0 && objectHasGroup(target, g1)) || (g2 > 0 && objectHasGroup(target, g2))) {
                                 CCPoint endPos = target->getPosition();
-                                drawNode->drawSegment(startPos, endPos, 1.3f, traceCol);
-                                drawNode->drawDot(endPos, 4.0f, traceCol);
+                                drawNode->drawSegment(startPos, endPos, 1.2f, traceCol);
+                                drawNode->drawDot(endPos, 3.5f, traceCol);
                             }
                         }
                     }
@@ -699,8 +699,8 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
                             }
                             if (matches) {
                                 CCPoint camPos = other->getPosition();
-                                drawNode->drawSegment(objPos, camPos, 1.3f, traceCol);
-                                drawNode->drawDot(camPos, 4.0f, traceCol);
+                                drawNode->drawSegment(objPos, camPos, 1.2f, traceCol);
+                                drawNode->drawDot(camPos, 3.5f, traceCol);
                             }
                         }
                     }
