@@ -344,11 +344,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         // 0064 = Static Filter, 0068 = Custom Filter (icone do objeto dentro do botao CUSTOM)
         bool customFilterActive = gm->getGameVariable("0068");
         bool staticFilterActive = gm->getGameVariable("0064");
-
         int filterObjectID = gm->getIntGameVariable("0005");
-        if (filterObjectID <= 0 && m_selectFilterObject) {
-            filterObjectID = m_selectFilterObject->m_objectID;
-        }
 
         bool filterObjEnabled = (customFilterActive || staticFilterActive) && (filterObjectID > 0);
 
