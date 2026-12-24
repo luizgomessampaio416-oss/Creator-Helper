@@ -2,6 +2,7 @@
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/modify/EditorPauseLayer.hpp>
+#include <Geode/modify/SetGroupIDLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
 #include <map>
@@ -197,6 +198,15 @@ static bool objectHasGroup(GameObject* obj, int groupID) {
         if (obj->m_groups->at(i) == groupID) return true;
     }
     return false;
+}
+
+static int getStaticCameraTargetGroup(GameObject* obj) {
+    if (!obj || obj->m_objectID != 1914) return 0;
+    if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
+        if (eff->m_targetGroupID > 0) return eff->m_targetGroupID;
+        if (eff->m_centerGroupID > 0) return eff->m_centerGroupID;
+    }
+    return 0;
 }
 
 class TriggerInfoPopup : public geode::Popup {
@@ -664,6 +674,7 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         bool doPortalPreview = Mod::get()->getSettingValue<bool>("portal-preview");
         bool doStaticTrace = Mod::get()->getSettingValue<bool>("static-camera-trace");
 
+        // 1. Preview infinito para esquerda e direita (identico ao nativo do GD)
         if (doPortalPreview && !g_previewedPortalKeys.empty() && m_objects) {
             for (auto* obj : CCArrayExt<GameObject*>(m_objects)) {
                 if (!obj) continue;
@@ -675,7 +686,7 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
                 float halfH = boundHeight * 0.5f;
                 float botY = std::floor((pos.y - halfH + 15.0f) / 30.0f) * 30.0f;
                 float topY = botY + boundHeight;
-                float startX = pos.x;
+                float startX = pos.x - 2500.0f;
                 float endX = pos.x + 2500.0f;
 
                 ccColor4F borderCol = ccc4f(0.4f, 0.85f, 1.0f, 0.85f);
@@ -684,14 +695,15 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
             }
         }
 
+        // 2. Trace Out ("0133") e Trace In ("0134") dos botoes laterais do SetGroupIDLayer
         if (!m_editorUI || !doStaticTrace || !m_objects) return;
 
         auto selected = m_editorUI->getSelectedObjects();
         if (!selected || selected->count() == 0) return;
 
         auto gm = GameManager::sharedState();
-        bool traceOut = gm->getGameVariable("0074") || gm->getGameVariable("0056") || gm->getGameVariable("0076") || gm->getGameVariable("0109") || gm->getGameVariable("0129");
-        bool traceIn = gm->getGameVariable("0075") || gm->getGameVariable("0057") || gm->getGameVariable("0077") || gm->getGameVariable("0110") || gm->getGameVariable("0130");
+        bool traceOut = gm->getGameVariable("0133");
+        bool traceIn = gm->getGameVariable("0134");
 
         if (!traceOut && !traceIn) return;
 
@@ -700,24 +712,23 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
             if (!obj) continue;
 
+            // TRACE OUT: Static Camera selecionada -> aponta para TODOS os objetos com o Group ID dela
             if (traceOut && obj->m_objectID == 1914) {
-                if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
-                    int g1 = eff->m_targetGroupID;
-                    int g2 = eff->m_centerGroupID;
-                    if (g1 > 0 || g2 > 0) {
-                        CCPoint startPos = obj->getPosition();
-                        for (auto* target : CCArrayExt<GameObject*>(m_objects)) {
-                            if (!target || target == obj) continue;
-                            if ((g1 > 0 && objectHasGroup(target, g1)) || (g2 > 0 && objectHasGroup(target, g2))) {
-                                CCPoint endPos = target->getPosition();
-                                drawNode->drawSegment(startPos, endPos, 1.2f, traceCol);
-                                drawNode->drawDot(endPos, 3.5f, traceCol);
-                            }
+                int camTargetGID = getStaticCameraTargetGroup(obj);
+                if (camTargetGID > 0) {
+                    CCPoint startPos = obj->getPosition();
+                    for (auto* target : CCArrayExt<GameObject*>(m_objects)) {
+                        if (!target || target == obj) continue;
+                        if (objectHasGroup(target, camTargetGID)) {
+                            CCPoint endPos = target->getPosition();
+                            drawNode->drawSegment(startPos, endPos, 1.2f, traceCol);
+                            drawNode->drawDot(endPos, 3.5f, traceCol);
                         }
                     }
                 }
             }
 
+            // TRACE IN: Objeto selecionado -> aponta para qualquer Static Camera que mire no Group ID dele
             if (traceIn && obj->m_groups) {
                 std::vector<int> objGroups;
                 for (int i = 0; i < 10; ++i) {
@@ -729,19 +740,11 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
                     CCPoint objPos = obj->getPosition();
                     for (auto* other : CCArrayExt<GameObject*>(m_objects)) {
                         if (!other || other == obj || other->m_objectID != 1914) continue;
-                        if (auto eff = typeinfo_cast<EffectGameObject*>(other)) {
-                            bool matches = false;
-                            for (int gid : objGroups) {
-                                if (eff->m_targetGroupID == gid || eff->m_centerGroupID == gid) {
-                                    matches = true;
-                                    break;
-                                }
-                            }
-                            if (matches) {
-                                CCPoint camPos = other->getPosition();
-                                drawNode->drawSegment(objPos, camPos, 1.2f, traceCol);
-                                drawNode->drawDot(camPos, 3.5f, traceCol);
-                            }
+                        int camTargetGID = getStaticCameraTargetGroup(other);
+                        if (camTargetGID > 0 && std::find(objGroups.begin(), objGroups.end(), camTargetGID) != objGroups.end()) {
+                            CCPoint camPos = other->getPosition();
+                            drawNode->drawSegment(objPos, camPos, 1.2f, traceCol);
+                            drawNode->drawDot(camPos, 3.5f, traceCol);
                         }
                     }
                 }
