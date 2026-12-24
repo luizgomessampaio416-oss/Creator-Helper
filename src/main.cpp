@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/modify/LevelEditorLayer.hpp>
+#include <Geode/modify/EditorPauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
 #include <map>
@@ -331,6 +332,20 @@ public:
     }
 };
 
+class $modify(CreatorHelperEditorPauseLayer, EditorPauseLayer) {
+    $override
+    void onSaveAndExit(CCObject* sender) {
+        saveLevelPreviews();
+        EditorPauseLayer::onSaveAndExit(sender);
+    }
+
+    $override
+    void onSaveAndPlay(CCObject* sender) {
+        saveLevelPreviews();
+        EditorPauseLayer::onSaveAndPlay(sender);
+    }
+};
+
 class $modify(CreatorHelperEditorUI, EditorUI) {
     struct Fields {
         CCMenu* m_topMenu = nullptr;
@@ -569,12 +584,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
     struct Fields {
         CCDrawNode* m_helperDraw = nullptr;
     };
-
-    $override
-    gd::string getLevelString() {
-        saveLevelPreviews();
-        return LevelEditorLayer::getLevelString();
-    }
 
     $override
     void removeObject(GameObject* obj, bool noUndo) {
