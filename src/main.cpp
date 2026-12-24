@@ -1,7 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/modify/LevelEditorLayer.hpp>
-#include <Geode/modify/SetGroupIDLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
 #include <map>
@@ -145,6 +144,30 @@ static int getStaticCameraTargetGroup(GameObject* obj) {
     return 0;
 }
 
+static void syncTraceStatesIfOpen() {
+    auto scene = CCDirector::sharedDirector()->getRunningScene();
+    if (!scene) return;
+    auto groupLayer = scene->getChildByType<SetGroupIDLayer>(0);
+    if (!groupLayer || !groupLayer->m_buttonMenu) return;
+
+    std::vector<CCMenuItemToggler*> rightToggles;
+    for (auto* node : CCArrayExt<CCNode*>(groupLayer->m_buttonMenu->getChildren())) {
+        if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
+            if (toggler->getPositionX() > 140.0f) {
+                rightToggles.push_back(toggler);
+            }
+        }
+    }
+    std::sort(rightToggles.begin(), rightToggles.end(), [](auto* a, auto* b) {
+        return a->getPositionY() > b->getPositionY();
+    });
+
+    if (rightToggles.size() >= 4) {
+        g_traceOutActive = rightToggles[2]->isToggled();
+        g_traceInActive = rightToggles[3]->isToggled();
+    }
+}
+
 class TriggerInfoPopup : public geode::Popup {
 protected:
     bool init() {
@@ -270,47 +293,6 @@ public:
     }
 };
 
-class $modify(CreatorHelperSetGroupIDLayer, SetGroupIDLayer) {
-    void updateTraceStatesFromMenu() {
-        if (!m_buttonMenu) return;
-        std::vector<CCMenuItemToggler*> rightToggles;
-        for (auto* node : CCArrayExt<CCNode*>(m_buttonMenu->getChildren())) {
-            if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
-                if (toggler->getPositionX() > 140.0f) {
-                    rightToggles.push_back(toggler);
-                }
-            }
-        }
-        std::sort(rightToggles.begin(), rightToggles.end(), [](auto* a, auto* b) {
-            return a->getPositionY() > b->getPositionY();
-        });
-
-        if (rightToggles.size() >= 4) {
-            g_traceOutActive = rightToggles[2]->isToggled();
-            g_traceInActive = rightToggles[3]->isToggled();
-        }
-    }
-
-    $override
-    bool init(GameObject* obj, CCArray* objs) {
-        if (!SetGroupIDLayer::init(obj, objs)) return false;
-        this->updateTraceStatesFromMenu();
-        return true;
-    }
-
-    $override
-    void onTraceOut(CCObject* sender) {
-        SetGroupIDLayer::onTraceOut(sender);
-        this->updateTraceStatesFromMenu();
-    }
-
-    $override
-    void onTraceIn(CCObject* sender) {
-        SetGroupIDLayer::onTraceIn(sender);
-        this->updateTraceStatesFromMenu();
-    }
-};
-
 class $modify(CreatorHelperEditorUI, EditorUI) {
     struct Fields {
         CCMenu* m_topMenu = nullptr;
@@ -377,9 +359,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
             if (!obj) continue;
             obj->m_shouldPreview = turnOn;
-            if (m_editorLayer) {
-                m_editorLayer->updateObjectLabel(obj);
-            }
         }
 
         if (m_editorLayer) {
@@ -579,6 +558,8 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
     $override
     void updateVisibility(float dt) {
         LevelEditorLayer::updateVisibility(dt);
+
+        syncTraceStatesIfOpen();
 
         bool isTesting = (m_playbackMode != PlaybackMode::Not);
 
