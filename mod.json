@@ -1,0 +1,34 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"android": "2.2091",
+		"win": "2.2091"
+	},
+	"id": "luizgomessampaio.creator-helper",
+	"name": "Creator Helper",
+	"version": "v1.0.0",
+	"developer": "Luiz",
+	"description": "Ferramentas para criadores no editor: contador de triggers e objetos por Group ID, Trace In/Out para Static Camera, preview de limites de portais e correcao do filtro no Select All.",
+	"settings": {
+		"enabled": {
+			"name": "Ativar Mod",
+			"type": "bool",
+			"default": true
+		},
+		"fix-select-filter": {
+			"name": "Corrigir Filtro no Select All",
+			"type": "bool",
+			"default": true
+		},
+		"static-camera-trace": {
+			"name": "Trace In/Out na Static Camera",
+			"type": "bool",
+			"default": true
+		},
+		"portal-preview": {
+			"name": "Ativar Preview de Portais no Editor",
+			"type": "bool",
+			"default": true
+		}
+	}
+}
