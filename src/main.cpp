@@ -1,7 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/modify/LevelEditorLayer.hpp>
-#include <Geode/modify/EditorPauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
 #include <map>
@@ -332,14 +331,6 @@ public:
     }
 };
 
-class $modify(CreatorHelperEditorPauseLayer, EditorPauseLayer) {
-    $override
-    void saveLevel() {
-        saveLevelPreviews();
-        EditorPauseLayer::saveLevel();
-    }
-};
-
 class $modify(CreatorHelperEditorUI, EditorUI) {
     struct Fields {
         CCMenu* m_topMenu = nullptr;
@@ -397,7 +388,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             return;
         }
 
-        // Nao salva no disco aqui: so salva quando o usuario clicar em Save no EditorPauseLayer!
         updatePreviewButtonVisual();
         Notification::create(
             turnOn ? "Portal Preview: ON" : "Portal Preview: OFF",
@@ -420,7 +410,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         auto gm = GameManager::sharedState();
-        // Checa o modo de filtro do GD: 0004 (int) = 0 (None), 1 (Static), 2 (Custom)
         int filterMode = gm->getIntGameVariable("0004");
         bool customFilterActive = gm->getGameVariable("0068") || (filterMode == 2);
         bool staticFilterActive = gm->getGameVariable("0064") || (filterMode == 1);
@@ -582,6 +571,12 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
     };
 
     $override
+    gd::string getLevelString() {
+        saveLevelPreviews();
+        return LevelEditorLayer::getLevelString();
+    }
+
+    $override
     void removeObject(GameObject* obj, bool noUndo) {
         if (obj) {
             g_previewedPortalKeys.erase(makePortalKey(obj));
@@ -621,7 +616,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         bool doPortalPreview = Mod::get()->getSettingValue<bool>("portal-preview");
         bool doStaticTrace = Mod::get()->getSettingValue<bool>("static-camera-trace");
 
-        // 1. Preview limpo e alinhado aos blocos (linhas finas de teto/chao sem mancha ciano forte)
         if (doPortalPreview && !g_previewedPortalKeys.empty() && m_objects) {
             for (auto* obj : CCArrayExt<GameObject*>(m_objects)) {
                 if (!obj) continue;
@@ -642,8 +636,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
             }
         }
 
-        // 2. Trace Out e Trace In para Static Camera (ID 1914)
-        // Checa as variaveis nativas de Trace Out / Trace In do editor (0056, 0057, 0074, 0075, 0076)
         if (!m_editorUI || !doStaticTrace || !m_objects) return;
 
         auto selected = m_editorUI->getSelectedObjects();
