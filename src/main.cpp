@@ -21,7 +21,7 @@ static bool isBoundedGamemodePortal(int id, float& outHeight) {
         case 660:  // Spider Portal
         case 1331: // Wave Portal
         case 1933: // Swing Portal
-            outHeight = 300.0f; // 10 blocos de altura padrao
+            outHeight = 300.0f;
             return true;
         default:
             return false;
@@ -29,7 +29,6 @@ static bool isBoundedGamemodePortal(int id, float& outHeight) {
 }
 
 static bool isActualTriggerID(int id) {
-    // Exclui StartPos (31) e outros modificadores que nao sao triggers de comando
     if (id == 31) return false;
     return true;
 }
@@ -165,9 +164,11 @@ static bool objectHasGroup(GameObject* obj, int groupID) {
     return false;
 }
 
-class TriggerInfoPopup : public geode::Popup<> {
+class TriggerInfoPopup : public geode::Popup {
 protected:
-    bool setup() override {
+    bool init() {
+        if (!Popup::init(330.0f, 240.0f)) return false;
+
         this->setTitle("Trigger & Group Info");
 
         auto lel = LevelEditorLayer::get();
@@ -274,7 +275,7 @@ protected:
 public:
     static TriggerInfoPopup* create() {
         auto ret = new TriggerInfoPopup();
-        if (ret && ret->initAnchored(330.0f, 240.0f)) {
+        if (ret && ret->init()) {
             ret->autorelease();
             return ret;
         }
@@ -351,7 +352,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-        // 1. Botao de Trigger Info alinhado no topo ao lado esquerdo do BPM
         auto topMenu = CCMenu::create();
         topMenu->setPosition({0, 0});
         topMenu->setID("creator-helper-top-menu"_spr);
@@ -368,7 +368,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         topMenu->addChild(infoBtn);
         m_fields->m_triggerInfoBtn = infoBtn;
 
-        // 2. Botao de Preview na barra lateral direita (abaixo de Edit/Swipe/Rotate/FreeMove/Snap)
         auto sideMenu = CCMenu::create();
         sideMenu->setPosition({0, 0});
         sideMenu->setID("creator-helper-side-menu"_spr);
@@ -412,7 +411,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
 
         bool isTesting = (m_playbackMode != PlaybackMode::Not);
 
-        // Esconde os botoes customizados durante o Playtest
         if (m_editorUI) {
             if (auto topMenu = m_editorUI->getChildByID("creator-helper-top-menu"_spr)) {
                 topMenu->setVisible(!isTesting);
@@ -450,7 +448,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
             if (!obj) continue;
 
-            // 1. Preview de altura teto/chao para portais selecionados (agora dentro do m_objectLayer)
             float boundHeight = 0.0f;
             if (doPortalPreview && isBoundedGamemodePortal(obj->m_objectID, boundHeight)) {
                 CCPoint pos = obj->getPosition();
@@ -465,7 +462,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
                 drawNode->drawSegment(ccp(pos.x, botY), ccp(pos.x, topY), 0.9f, ccc4f(0.2f, 0.9f, 1.0f, 0.45f));
             }
 
-            // 2. Trace In / Trace Out para Static Camera (ID 1914)
             if (doStaticTrace && (traceOut || traceIn) && obj->m_objectID == 1914 && m_objects) {
                 if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
                     int targetGID = eff->m_targetGroupID;
