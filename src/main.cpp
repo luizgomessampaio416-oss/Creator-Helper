@@ -270,20 +270,17 @@ public:
     }
 };
 
-// Intercepta diretamente os cliques nos botoes TRACE OUT e TRACE IN da janela Edit Group
 class $modify(CreatorHelperSetGroupIDLayer, SetGroupIDLayer) {
     void updateTraceStatesFromMenu() {
         if (!m_buttonMenu) return;
         std::vector<CCMenuItemToggler*> rightToggles;
         for (auto* node : CCArrayExt<CCNode*>(m_buttonMenu->getChildren())) {
             if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
-                // Os toggles da barra lateral direita ficam na posicao X positiva (> 150 em relacao ao centro)
                 if (toggler->getPositionX() > 140.0f) {
                     rightToggles.push_back(toggler);
                 }
             }
         }
-        // Ordena de cima para baixo (Y maior -> Y menor): [0] Preview, [1] Playback, [2] Trace Out, [3] Trace In
         std::sort(rightToggles.begin(), rightToggles.end(), [](auto* a, auto* b) {
             return a->getPositionY() > b->getPositionY();
         });
@@ -302,9 +299,15 @@ class $modify(CreatorHelperSetGroupIDLayer, SetGroupIDLayer) {
     }
 
     $override
-    void onClose(CCObject* sender) {
+    void onTraceOut(CCObject* sender) {
+        SetGroupIDLayer::onTraceOut(sender);
         this->updateTraceStatesFromMenu();
-        SetGroupIDLayer::onClose(sender);
+    }
+
+    $override
+    void onTraceIn(CCObject* sender) {
+        SetGroupIDLayer::onTraceIn(sender);
+        this->updateTraceStatesFromMenu();
     }
 };
 
@@ -322,7 +325,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto selected = this->getSelectedObjects();
         if (!selected) return false;
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
-            if (obj && obj->m_isPreview) {
+            if (obj && obj->m_shouldPreview) {
                 return true;
             }
         }
@@ -363,7 +366,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         )->show();
     }
 
-    // Ativa a funcao NATIVA do jogo (obj->m_isPreview) nos objetos selecionados!
     void onToggleNativePreview(CCObject*) {
         auto selected = this->getSelectedObjects();
         if (!selected || selected->count() == 0) {
@@ -374,13 +376,12 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         bool turnOn = !this->isAnySelectedNativePreviewed();
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
             if (!obj) continue;
-            obj->m_isPreview = turnOn;
+            obj->m_shouldPreview = turnOn;
             if (m_editorLayer) {
                 m_editorLayer->updateObjectLabel(obj);
             }
         }
 
-        // Atualiza a camada de preview nativa do editor
         if (m_editorLayer) {
             m_editorLayer->m_previewMode = true;
             m_editorLayer->updatePreviewParticles();
@@ -475,7 +476,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        // Alinhado exatamente na coluna abaixo do REPLACE SELECTED (X = winSize.width - 122.0f)
         float colX = winSize.width - 122.0f;
 
         auto previewLabel = CCLabelBMFont::create("PREVIEW", "goldFont.fnt");
@@ -616,7 +616,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
             if (!obj) continue;
 
-            // TRACE OUT: Static Camera selecionada -> aponta para TODOS os objetos com o Group ID dela
             if (g_traceOutActive && obj->m_objectID == 1914) {
                 int camTargetGID = getStaticCameraTargetGroup(obj);
                 if (camTargetGID > 0) {
@@ -632,7 +631,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
                 }
             }
 
-            // TRACE IN: Objeto selecionado -> aponta para qualquer Static Camera que mire no Group ID dele
             if (g_traceInActive && obj->m_groups) {
                 std::vector<int> objGroups;
                 for (int i = 0; i < 10; ++i) {
