@@ -11,17 +11,20 @@
 
 using namespace geode::prelude;
 
-static bool g_previewToggleActive = true;
+// Preview desativado por padrao
+static bool g_previewToggleActive = false;
 
 static bool isBoundedGamemodePortal(int id, float& outHeight) {
     switch (id) {
-        case 13:   // Ship Portal
-        case 47:   // Ball Portal
-        case 111:  // UFO Portal
-        case 660:  // Spider Portal
-        case 1331: // Wave Portal
-        case 1933: // Swing Portal
+        case 13:   // Ship Portal (10 blocos)
+        case 111:  // UFO Portal (10 blocos)
+        case 1331: // Wave Portal (10 blocos)
+        case 1933: // Swing Portal (10 blocos)
             outHeight = 300.0f;
+            return true;
+        case 47:   // Ball Portal (8 blocos)
+        case 660:  // Spider Portal (8 blocos)
+            outHeight = 240.0f;
             return true;
         default:
             return false;
@@ -338,8 +341,16 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         auto gm = GameManager::sharedState();
-        bool filterObjEnabled = gm->getGameVariable("0064");
+        // 0064 = Static Filter, 0068 = Custom Filter (icone do objeto dentro do botao CUSTOM)
+        bool customFilterActive = gm->getGameVariable("0068");
+        bool staticFilterActive = gm->getGameVariable("0064");
+
         int filterObjectID = gm->getIntGameVariable("0005");
+        if (filterObjectID <= 0 && m_selectFilterObject) {
+            filterObjectID = m_selectFilterObject->m_objectID;
+        }
+
+        bool filterObjEnabled = (customFilterActive || staticFilterActive) && (filterObjectID > 0);
 
         bool filterGrpEnabled = gm->getGameVariable("0065");
         int filterGroupID = gm->getIntGameVariable("0006");
@@ -355,7 +366,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         for (auto* obj : CCArrayExt<GameObject*>(objs)) {
             if (!obj) continue;
 
-            if (filterObjEnabled && filterObjectID > 0 && obj->m_objectID != filterObjectID) {
+            if (filterObjEnabled && obj->m_objectID != filterObjectID) {
                 continue;
             }
             if (filterGrpEnabled && filterGroupID > 0 && !objectHasGroup(obj, filterGroupID)) {
@@ -379,6 +390,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
 
+        // 1. Botao de Trigger Info alinhado no topo ao lado esquerdo do BPM
         auto topMenu = CCMenu::create();
         topMenu->setPosition({0, 0});
         topMenu->setID("creator-helper-top-menu"_spr);
@@ -395,17 +407,18 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         topMenu->addChild(infoBtn);
         m_fields->m_triggerInfoBtn = infoBtn;
 
+        // 2. Botao de Preview posicionado logo abaixo do Replace Selected (comeca OFF)
         auto sideMenu = CCMenu::create();
         sideMenu->setPosition({0, 0});
         sideMenu->setID("creator-helper-side-menu"_spr);
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        auto previewSpr = ButtonSprite::create("PREV", 22, true, "bigFont.fnt", "GJ_button_01.png", 20.0f, 0.30f);
+        auto previewSpr = ButtonSprite::create("PREV", 22, true, "bigFont.fnt", "GJ_button_04.png", 20.0f, 0.30f);
         auto previewBtn = CCMenuItemSpriteExtra::create(
             previewSpr, this, menu_selector(CreatorHelperEditorUI::onToggleObjectPreview)
         );
-        previewBtn->setPosition({winSize.width - 144.0f, winSize.height - 134.0f});
+        previewBtn->setPosition({winSize.width - 134.0f, winSize.height - 110.0f});
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
@@ -505,6 +518,9 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         bool doStaticTrace = Mod::get()->getSettingValue<bool>("static-camera-trace");
         bool doPortalPreview = Mod::get()->getSettingValue<bool>("portal-preview") && g_previewToggleActive;
 
+        auto gm = GameManager::sharedState();
+        bool traceEnabled = gm->getGameVariable("0056") || gm->getGameVariable("0057");
+
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
             if (!obj) continue;
 
@@ -512,8 +528,8 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
             if (doPortalPreview && isBoundedGamemodePortal(obj->m_objectID, boundHeight)) {
                 CCPoint pos = obj->getPosition();
                 float halfH = boundHeight * 0.5f;
-                float topY = pos.y + halfH;
-                float botY = pos.y - halfH;
+                float botY = std::floor((pos.y - halfH) / 30.0f) * 30.0f;
+                float topY = botY + boundHeight;
                 float startX = pos.x;
                 float endX = pos.x + 2500.0f;
 
@@ -530,7 +546,7 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
                 drawNode->drawSegment(ccp(startX, botY), ccp(endX, botY), 1.3f, borderCol);
             }
 
-            if (doStaticTrace && obj->m_objectID == 1914 && m_objects) {
+            if (doStaticTrace && traceEnabled && obj->m_objectID == 1914 && m_objects) {
                 if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
                     int g1 = eff->m_targetGroupID;
                     int g2 = eff->m_centerGroupID;
