@@ -260,7 +260,6 @@ protected:
         scroll->setAnchorPoint({0.5f, 0.5f});
         scroll->ignoreAnchorPointForPosition(false);
         scroll->setPosition({layerSize.width * 0.5f, layerSize.height * 0.5f - 12.0f});
-        scroll->setClippingEnabled(true);
 
         float lineHeight = 18.0f;
         float contentH = std::max(scrollH, static_cast<float>(lines.size()) * lineHeight + 14.0f);
@@ -339,7 +338,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         auto gm = GameManager::sharedState();
-        // Checa as variaveis de filtro do GD (0064 = Select Filter, 0005 = Filter Object ID, 0065 = Filter Group, 0066 = Filter Color)
         bool filterObjEnabled = gm->getGameVariable("0064");
         int filterObjectID = gm->getIntGameVariable("0005");
 
@@ -381,7 +379,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-        // 1. Botao de Trigger Info alinhado no topo ao lado esquerdo do BPM
         auto topMenu = CCMenu::create();
         topMenu->setPosition({0, 0});
         topMenu->setID("creator-helper-top-menu"_spr);
@@ -398,7 +395,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         topMenu->addChild(infoBtn);
         m_fields->m_triggerInfoBtn = infoBtn;
 
-        // 2. Botao de Preview posicionado logo abaixo de Replace Selected
         auto sideMenu = CCMenu::create();
         sideMenu->setPosition({0, 0});
         sideMenu->setID("creator-helper-side-menu"_spr);
@@ -512,7 +508,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
             if (!obj) continue;
 
-            // 1. Preview estilo nativo (faixa azulada translucida + bordas de teto/chao ate o fim do campo de visao)
             float boundHeight = 0.0f;
             if (doPortalPreview && isBoundedGamemodePortal(obj->m_objectID, boundHeight)) {
                 CCPoint pos = obj->getPosition();
@@ -535,7 +530,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
                 drawNode->drawSegment(ccp(startX, botY), ccp(endX, botY), 1.3f, borderCol);
             }
 
-            // 2. Trace In / Trace Out para Static Camera (ID 1914) checando Target Group ID e Center Group ID
             if (doStaticTrace && obj->m_objectID == 1914 && m_objects) {
                 if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
                     int g1 = eff->m_targetGroupID;
