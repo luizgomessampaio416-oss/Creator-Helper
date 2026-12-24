@@ -56,10 +56,10 @@ jobs:
           mkdir -p merged final
           unzip -o packages/win/*.geode -d merged
           unzip -o packages/android/*.geode -d merged
-          cd merged && zip -r ../final/luizgomessampaio.hitbox-colors.geode .
+          cd merged && zip -r ../final/luizgomessampaio.Creator-Helper.geode .
 
       - name: Upload Universal Mod
         uses: actions/upload-artifact@v4
         with:
-          name: HitboxColors-Universal
+          name: Creator-Helper
           path: final/*.geode
