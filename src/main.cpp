@@ -19,6 +19,10 @@ static std::string g_currentLevelKey;
 static int g_capturedCustomFilterID = 0;
 static bool g_forceSelectFilterActive = false;
 
+// Estado real sincronizado direto com os toggles TRACE OUT e TRACE IN do SetGroupIDLayer
+static bool g_traceOutActive = false;
+static bool g_traceInActive = false;
+
 static std::string makePortalKey(GameObject* obj) {
     if (!obj) return "";
     int ix = static_cast<int>(std::round(obj->getPositionX() * 10.0f));
@@ -343,6 +347,36 @@ public:
     }
 };
 
+// Sincroniza diretamente com os toggles TRACE OUT e TRACE IN da barra lateral do SetGroupIDLayer
+class $modify(CreatorHelperSetGroupIDLayer, SetGroupIDLayer) {
+    void syncTraceToggles() {
+        if (!m_buttonMenu) return;
+        for (auto* node : CCArrayExt<CCNode*>(m_buttonMenu->getChildren())) {
+            auto toggler = typeinfo_cast<CCMenuItemToggler*>(node);
+            if (!toggler) continue;
+            std::string id = toggler->getID();
+            if (id.find("trace-out") != std::string::npos) {
+                g_traceOutActive = toggler->isToggled();
+            } else if (id.find("trace-in") != std::string::npos) {
+                g_traceInActive = toggler->isToggled();
+            }
+        }
+    }
+
+    $override
+    bool init(GameObject* obj, CCArray* objs) {
+        if (!SetGroupIDLayer::init(obj, objs)) return false;
+        this->syncTraceToggles();
+        return true;
+    }
+
+    $override
+    void onClose(CCObject* sender) {
+        this->syncTraceToggles();
+        SetGroupIDLayer::onClose(sender);
+    }
+};
+
 class $modify(CreatorHelperEditorPauseLayer, EditorPauseLayer) {
     $override
     void onSaveAndExit(CCObject* sender) {
@@ -381,9 +415,9 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
     void updatePreviewButtonVisual() {
         if (!m_fields->m_previewBtn) return;
         bool active = this->isAnySelectedPortalPreviewed();
-        if (auto spr = typeinfo_cast<ButtonSprite*>(m_fields->m_previewBtn->getNormalImage())) {
-            spr->updateBGImage(active ? "GJ_button_01.png" : "GJ_button_04.png");
-        }
+        auto newSpr = CCSprite::createWithSpriteFrameName(active ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png");
+        newSpr->setScale(0.68f);
+        m_fields->m_previewBtn->setNormalImage(newSpr);
     }
 
     void updateFilterButtonVisual() {
@@ -537,11 +571,19 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        auto previewSpr = ButtonSprite::create("PREV", 22, true, "bigFont.fnt", "GJ_button_04.png", 20.0f, 0.30f);
+        // Visual nativo identico ao SetGroupIDLayer: texto dourado "PREVIEW" + caixinha GJ_checkOff/On
+        auto previewLabel = CCLabelBMFont::create("PREVIEW", "goldFont.fnt");
+        previewLabel->setScale(0.32f);
+        previewLabel->setPosition({winSize.width - 134.0f, winSize.height - 102.0f});
+        previewLabel->setID("portal-preview-label"_spr);
+        sideMenu->addChild(previewLabel);
+
+        auto checkSpr = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
+        checkSpr->setScale(0.68f);
         auto previewBtn = CCMenuItemSpriteExtra::create(
-            previewSpr, this, menu_selector(CreatorHelperEditorUI::onToggleObjectPreview)
+            checkSpr, this, menu_selector(CreatorHelperEditorUI::onToggleObjectPreview)
         );
-        previewBtn->setPosition({winSize.width - 134.0f, winSize.height - 110.0f});
+        previewBtn->setPosition({winSize.width - 134.0f, winSize.height - 118.0f});
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
@@ -551,7 +593,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto filterBtn = CCMenuItemSpriteExtra::create(
             filterSpr, this, menu_selector(CreatorHelperEditorUI::onToggleSelectFilter)
         );
-        filterBtn->setPosition({winSize.width - 134.0f, winSize.height - 136.0f});
+        filterBtn->setPosition({winSize.width - 134.0f, winSize.height - 144.0f});
         filterBtn->setID("select-filter-btn"_spr);
         sideMenu->addChild(filterBtn);
         m_fields->m_filterBtn = filterBtn;
@@ -674,7 +716,7 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         bool doPortalPreview = Mod::get()->getSettingValue<bool>("portal-preview");
         bool doStaticTrace = Mod::get()->getSettingValue<bool>("static-camera-trace");
 
-        // 1. Preview infinito para esquerda e direita (identico ao nativo do GD)
+        // 1. Preview infinito para esquerda e direita
         if (doPortalPreview && !g_previewedPortalKeys.empty() && m_objects) {
             for (auto* obj : CCArrayExt<GameObject*>(m_objects)) {
                 if (!obj) continue;
@@ -695,17 +737,13 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
             }
         }
 
-        // 2. Trace Out ("0133") e Trace In ("0134") dos botoes laterais do SetGroupIDLayer
+        // 2. Trace Out e Trace In sincronizados com os toggles reais do SetGroupIDLayer
         if (!m_editorUI || !doStaticTrace || !m_objects) return;
 
         auto selected = m_editorUI->getSelectedObjects();
         if (!selected || selected->count() == 0) return;
 
-        auto gm = GameManager::sharedState();
-        bool traceOut = gm->getGameVariable("0133");
-        bool traceIn = gm->getGameVariable("0134");
-
-        if (!traceOut && !traceIn) return;
+        if (!g_traceOutActive && !g_traceInActive) return;
 
         ccColor4F traceCol = ccc4f(0.0f, 1.0f, 0.45f, 0.9f);
 
@@ -713,7 +751,7 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
             if (!obj) continue;
 
             // TRACE OUT: Static Camera selecionada -> aponta para TODOS os objetos com o Group ID dela
-            if (traceOut && obj->m_objectID == 1914) {
+            if (g_traceOutActive && obj->m_objectID == 1914) {
                 int camTargetGID = getStaticCameraTargetGroup(obj);
                 if (camTargetGID > 0) {
                     CCPoint startPos = obj->getPosition();
@@ -729,7 +767,7 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
             }
 
             // TRACE IN: Objeto selecionado -> aponta para qualquer Static Camera que mire no Group ID dele
-            if (traceIn && obj->m_groups) {
+            if (g_traceInActive && obj->m_groups) {
                 std::vector<int> objGroups;
                 for (int i = 0; i < 10; ++i) {
                     int gid = obj->m_groups->at(i);
