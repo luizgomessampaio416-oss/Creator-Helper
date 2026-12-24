@@ -527,7 +527,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        // Botao PREV (abaixo de Replace Selected)
         auto previewSpr = ButtonSprite::create("PREV", 22, true, "bigFont.fnt", "GJ_button_04.png", 20.0f, 0.30f);
         auto previewBtn = CCMenuItemSpriteExtra::create(
             previewSpr, this, menu_selector(CreatorHelperEditorUI::onToggleObjectPreview)
@@ -538,7 +537,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         m_fields->m_previewBtn = previewBtn;
         updatePreviewButtonVisual();
 
-        // Botao FLT (abaixo de PREV) para forcar o filtro do Select All mesmo com o Tinker instalado
         auto filterSpr = ButtonSprite::create("FLT", 22, true, "bigFont.fnt", "GJ_button_04.png", 20.0f, 0.30f);
         auto filterBtn = CCMenuItemSpriteExtra::create(
             filterSpr, this, menu_selector(CreatorHelperEditorUI::onToggleSelectFilter)
@@ -691,10 +689,9 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         auto selected = m_editorUI->getSelectedObjects();
         if (!selected || selected->count() == 0) return;
 
-        // Checa todas as flags possiveis de Trace Out / Trace In no GD 2.2 (incluindo m_traceOut / m_traceIn)
         auto gm = GameManager::sharedState();
-        bool traceOut = this->m_traceOut || gm->getGameVariable("0074") || gm->getGameVariable("0056") || gm->getGameVariable("0076") || gm->getGameVariable("0109");
-        bool traceIn = this->m_traceIn || gm->getGameVariable("0075") || gm->getGameVariable("0057") || gm->getGameVariable("0077") || gm->getGameVariable("0110");
+        bool traceOut = gm->getGameVariable("0074") || gm->getGameVariable("0056") || gm->getGameVariable("0076") || gm->getGameVariable("0109") || gm->getGameVariable("0129");
+        bool traceIn = gm->getGameVariable("0075") || gm->getGameVariable("0057") || gm->getGameVariable("0077") || gm->getGameVariable("0110") || gm->getGameVariable("0130");
 
         if (!traceOut && !traceIn) return;
 
