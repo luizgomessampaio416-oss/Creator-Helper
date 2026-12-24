@@ -16,6 +16,7 @@ using namespace geode::prelude;
 static std::set<std::string> g_previewedPortalKeys;
 static std::string g_currentLevelKey;
 static int g_capturedCustomFilterID = 0;
+static bool g_forceSelectFilterActive = false;
 
 static std::string makePortalKey(GameObject* obj) {
     if (!obj) return "";
@@ -351,6 +352,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         CCMenu* m_topMenu = nullptr;
         CCMenu* m_sideMenu = nullptr;
         CCMenuItemSpriteExtra* m_previewBtn = nullptr;
+        CCMenuItemSpriteExtra* m_filterBtn = nullptr;
         CCMenuItemSpriteExtra* m_triggerInfoBtn = nullptr;
         bool m_isFilteringSelection = false;
     };
@@ -372,6 +374,32 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         if (auto spr = typeinfo_cast<ButtonSprite*>(m_fields->m_previewBtn->getNormalImage())) {
             spr->updateBGImage(active ? "GJ_button_01.png" : "GJ_button_04.png");
         }
+    }
+
+    void updateFilterButtonVisual() {
+        if (!m_fields->m_filterBtn) return;
+        if (auto spr = typeinfo_cast<ButtonSprite*>(m_fields->m_filterBtn->getNormalImage())) {
+            spr->updateBGImage(g_forceSelectFilterActive ? "GJ_button_01.png" : "GJ_button_04.png");
+        }
+    }
+
+    void onToggleSelectFilter(CCObject*) {
+        g_forceSelectFilterActive = !g_forceSelectFilterActive;
+        if (g_forceSelectFilterActive) {
+            if (auto sel = this->getSelectedObjects()) {
+                if (sel->count() > 0) {
+                    if (auto first = typeinfo_cast<GameObject*>(sel->objectAtIndex(0))) {
+                        g_capturedCustomFilterID = first->m_objectID;
+                    }
+                }
+            }
+        }
+        updateFilterButtonVisual();
+        Notification::create(
+            g_forceSelectFilterActive ? "Select Filter: ON" : "Select Filter: OFF",
+            NotificationIcon::Info,
+            0.8f
+        )->show();
     }
 
     void onToggleObjectPreview(CCObject*) {
@@ -426,11 +454,11 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         auto gm = GameManager::sharedState();
         int filterMode = gm->getIntGameVariable("0004");
-        bool customFilterActive = gm->getGameVariable("0068") || (filterMode == 2);
+        bool customFilterActive = g_forceSelectFilterActive || gm->getGameVariable("0068") || (filterMode == 2);
         bool staticFilterActive = gm->getGameVariable("0064") || (filterMode == 1);
 
         int filterObjectID = gm->getIntGameVariable("0005");
-        if (filterObjectID <= 0 && g_capturedCustomFilterID > 0) {
+        if ((g_forceSelectFilterActive || filterObjectID <= 0) && g_capturedCustomFilterID > 0) {
             filterObjectID = g_capturedCustomFilterID;
         }
 
@@ -471,6 +499,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
     $override
     bool init(LevelEditorLayer* editorLayer) {
         g_capturedCustomFilterID = 0;
+        g_forceSelectFilterActive = false;
         loadLevelPreviews(editorLayer ? editorLayer->m_level : nullptr);
         if (!EditorUI::init(editorLayer)) return false;
 
@@ -498,6 +527,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
+        // Botao PREV (abaixo de Replace Selected)
         auto previewSpr = ButtonSprite::create("PREV", 22, true, "bigFont.fnt", "GJ_button_04.png", 20.0f, 0.30f);
         auto previewBtn = CCMenuItemSpriteExtra::create(
             previewSpr, this, menu_selector(CreatorHelperEditorUI::onToggleObjectPreview)
@@ -507,6 +537,17 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
         updatePreviewButtonVisual();
+
+        // Botao FLT (abaixo de PREV) para forcar o filtro do Select All mesmo com o Tinker instalado
+        auto filterSpr = ButtonSprite::create("FLT", 22, true, "bigFont.fnt", "GJ_button_04.png", 20.0f, 0.30f);
+        auto filterBtn = CCMenuItemSpriteExtra::create(
+            filterSpr, this, menu_selector(CreatorHelperEditorUI::onToggleSelectFilter)
+        );
+        filterBtn->setPosition({winSize.width - 134.0f, winSize.height - 136.0f});
+        filterBtn->setID("select-filter-btn"_spr);
+        sideMenu->addChild(filterBtn);
+        m_fields->m_filterBtn = filterBtn;
+        updateFilterButtonVisual();
 
         return true;
     }
@@ -650,9 +691,10 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         auto selected = m_editorUI->getSelectedObjects();
         if (!selected || selected->count() == 0) return;
 
+        // Checa todas as flags possiveis de Trace Out / Trace In no GD 2.2 (incluindo m_traceOut / m_traceIn)
         auto gm = GameManager::sharedState();
-        bool traceOut = gm->getGameVariable("0074") || gm->getGameVariable("0056") || gm->getGameVariable("0076");
-        bool traceIn = gm->getGameVariable("0075") || gm->getGameVariable("0057") || gm->getGameVariable("0077");
+        bool traceOut = this->m_traceOut || gm->getGameVariable("0074") || gm->getGameVariable("0056") || gm->getGameVariable("0076") || gm->getGameVariable("0109");
+        bool traceIn = this->m_traceIn || gm->getGameVariable("0075") || gm->getGameVariable("0057") || gm->getGameVariable("0077") || gm->getGameVariable("0110");
 
         if (!traceOut && !traceIn) return;
 
