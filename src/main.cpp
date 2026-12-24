@@ -201,6 +201,9 @@ protected:
                         if (eff->m_targetGroupID > 0) {
                             groupObjectCounts[eff->m_targetGroupID] = 0;
                         }
+                        if (eff->m_centerGroupID > 0) {
+                            groupObjectCounts[eff->m_centerGroupID] = 0;
+                        }
                     }
                 }
             }
@@ -242,20 +245,32 @@ protected:
             }
         }
 
+        auto layerSize = m_mainLayer->getContentSize();
         float scrollW = 290.0f;
-        float scrollH = 180.0f;
+        float scrollH = 175.0f;
+
+        auto bg = CCScale9Sprite::create("square02b_001.png");
+        bg->setColor({0, 0, 0});
+        bg->setOpacity(90);
+        bg->setContentSize({scrollW, scrollH});
+        bg->setPosition({layerSize.width * 0.5f, layerSize.height * 0.5f - 12.0f});
+        m_mainLayer->addChild(bg);
+
         auto scroll = ScrollLayer::create({scrollW, scrollH});
-        scroll->setPosition({(m_size.width - scrollW) * 0.5f, 22.0f});
+        scroll->setAnchorPoint({0.5f, 0.5f});
+        scroll->ignoreAnchorPointForPosition(false);
+        scroll->setPosition({layerSize.width * 0.5f, layerSize.height * 0.5f - 12.0f});
+        scroll->setClippingEnabled(true);
 
         float lineHeight = 18.0f;
-        float contentH = std::max(scrollH, static_cast<float>(lines.size()) * lineHeight + 12.0f);
+        float contentH = std::max(scrollH, static_cast<float>(lines.size()) * lineHeight + 14.0f);
         scroll->m_contentLayer->setContentSize({scrollW, contentH});
 
         for (size_t i = 0; i < lines.size(); ++i) {
             auto lbl = CCLabelBMFont::create(lines[i].c_str(), "bigFont.fnt");
-            lbl->setScale(0.42f);
+            lbl->setScale(0.40f);
             lbl->setAnchorPoint({0.5f, 0.5f});
-            float y = contentH - 12.0f - static_cast<float>(i) * lineHeight;
+            float y = contentH - 14.0f - static_cast<float>(i) * lineHeight;
             lbl->setPosition({scrollW * 0.5f, y});
 
             if (i == 0) {
@@ -290,6 +305,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         CCMenu* m_sideMenu = nullptr;
         CCMenuItemSpriteExtra* m_previewBtn = nullptr;
         CCMenuItemSpriteExtra* m_triggerInfoBtn = nullptr;
+        bool m_isFilteringSelection = false;
     };
 
     void updatePreviewButtonVisual() {
@@ -315,35 +331,48 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
     }
 
-    void applySelectFilterIfNeeded() {
+    CCArray* filterObjectsArray(CCArray* objs) {
+        if (!objs || objs->count() == 0) return objs;
         if (!Mod::get()->getSettingValue<bool>("enabled") ||
             !Mod::get()->getSettingValue<bool>("fix-select-filter")) {
-            return;
+            return objs;
         }
 
         auto gm = GameManager::sharedState();
-        bool filterEnabled = gm->getGameVariable("0064");
-        if (!filterEnabled) return;
-
+        // Checa as variaveis de filtro do GD (0064 = Select Filter, 0005 = Filter Object ID, 0065 = Filter Group, 0066 = Filter Color)
+        bool filterObjEnabled = gm->getGameVariable("0064");
         int filterObjectID = gm->getIntGameVariable("0005");
-        if (filterObjectID <= 0) return;
 
-        auto selected = this->getSelectedObjects();
-        if (!selected || selected->count() <= 1) return;
+        bool filterGrpEnabled = gm->getGameVariable("0065");
+        int filterGroupID = gm->getIntGameVariable("0006");
+
+        bool filterColEnabled = gm->getGameVariable("0066");
+        int filterColorID = gm->getIntGameVariable("0007");
+
+        if (!filterObjEnabled && !filterGrpEnabled && !filterColEnabled) {
+            return objs;
+        }
 
         auto filtered = CCArray::create();
-        for (auto* obj : CCArrayExt<GameObject*>(selected)) {
-            if (obj && obj->m_objectID == filterObjectID) {
-                filtered->addObject(obj);
-            }
-        }
+        for (auto* obj : CCArrayExt<GameObject*>(objs)) {
+            if (!obj) continue;
 
-        if (filtered->count() != selected->count()) {
-            this->deselectAll();
-            if (filtered->count() > 0) {
-                this->selectObjects(filtered, false);
+            if (filterObjEnabled && filterObjectID > 0 && obj->m_objectID != filterObjectID) {
+                continue;
             }
+            if (filterGrpEnabled && filterGroupID > 0 && !objectHasGroup(obj, filterGroupID)) {
+                continue;
+            }
+            if (filterColEnabled && filterColorID > 0) {
+                int baseCol = obj->m_baseColor ? obj->m_baseColor->m_colorID : 0;
+                int detailCol = obj->m_detailColor ? obj->m_detailColor->m_colorID : 0;
+                if (baseCol != filterColorID && detailCol != filterColorID) {
+                    continue;
+                }
+            }
+            filtered->addObject(obj);
         }
+        return filtered;
     }
 
     $override
@@ -352,6 +381,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
 
+        // 1. Botao de Trigger Info alinhado no topo ao lado esquerdo do BPM
         auto topMenu = CCMenu::create();
         topMenu->setPosition({0, 0});
         topMenu->setID("creator-helper-top-menu"_spr);
@@ -368,17 +398,18 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         topMenu->addChild(infoBtn);
         m_fields->m_triggerInfoBtn = infoBtn;
 
+        // 2. Botao de Preview posicionado logo abaixo de Replace Selected
         auto sideMenu = CCMenu::create();
         sideMenu->setPosition({0, 0});
         sideMenu->setID("creator-helper-side-menu"_spr);
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        auto previewSpr = ButtonSprite::create("PREV", 28, true, "bigFont.fnt", "GJ_button_01.png", 24.0f, 0.35f);
+        auto previewSpr = ButtonSprite::create("PREV", 22, true, "bigFont.fnt", "GJ_button_01.png", 20.0f, 0.30f);
         auto previewBtn = CCMenuItemSpriteExtra::create(
             previewSpr, this, menu_selector(CreatorHelperEditorUI::onToggleObjectPreview)
         );
-        previewBtn->setPosition({winSize.width - 150.0f, 92.0f});
+        previewBtn->setPosition({winSize.width - 144.0f, winSize.height - 134.0f});
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
@@ -388,15 +419,52 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
     }
 
     $override
+    void selectObjects(CCArray* objs, bool ignoreFilters) {
+        if (m_fields->m_isFilteringSelection || !objs || objs->count() <= 1) {
+            EditorUI::selectObjects(objs, ignoreFilters);
+            return;
+        }
+
+        m_fields->m_isFilteringSelection = true;
+        auto filtered = this->filterObjectsArray(objs);
+        EditorUI::selectObjects(filtered, ignoreFilters);
+        m_fields->m_isFilteringSelection = false;
+    }
+
+    $override
     void selectAll() {
         EditorUI::selectAll();
-        this->applySelectFilterIfNeeded();
+        if (auto sel = this->getSelectedObjects()) {
+            if (sel->count() > 1) {
+                auto filtered = this->filterObjectsArray(sel);
+                if (filtered->count() != sel->count()) {
+                    m_fields->m_isFilteringSelection = true;
+                    this->deselectAll();
+                    if (filtered->count() > 0) {
+                        this->selectObjects(filtered, true);
+                    }
+                    m_fields->m_isFilteringSelection = false;
+                }
+            }
+        }
     }
 
     $override
     void selectAllWithDirection(bool left) {
         EditorUI::selectAllWithDirection(left);
-        this->applySelectFilterIfNeeded();
+        if (auto sel = this->getSelectedObjects()) {
+            if (sel->count() > 1) {
+                auto filtered = this->filterObjectsArray(sel);
+                if (filtered->count() != sel->count()) {
+                    m_fields->m_isFilteringSelection = true;
+                    this->deselectAll();
+                    if (filtered->count() > 0) {
+                        this->selectObjects(filtered, true);
+                    }
+                    m_fields->m_isFilteringSelection = false;
+                }
+            }
+        }
     }
 };
 
@@ -441,40 +509,47 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         bool doStaticTrace = Mod::get()->getSettingValue<bool>("static-camera-trace");
         bool doPortalPreview = Mod::get()->getSettingValue<bool>("portal-preview") && g_previewToggleActive;
 
-        auto gm = GameManager::sharedState();
-        bool traceOut = gm->getGameVariable("0056");
-        bool traceIn = gm->getGameVariable("0057");
-
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
             if (!obj) continue;
 
+            // 1. Preview estilo nativo (faixa azulada translucida + bordas de teto/chao ate o fim do campo de visao)
             float boundHeight = 0.0f;
             if (doPortalPreview && isBoundedGamemodePortal(obj->m_objectID, boundHeight)) {
                 CCPoint pos = obj->getPosition();
                 float halfH = boundHeight * 0.5f;
                 float topY = pos.y + halfH;
                 float botY = pos.y - halfH;
-                float spanX = 600.0f;
+                float startX = pos.x;
+                float endX = pos.x + 2500.0f;
 
-                ccColor4F lineCol = ccc4f(0.2f, 0.9f, 1.0f, 0.85f);
-                drawNode->drawSegment(ccp(pos.x - 60.0f, topY), ccp(pos.x + spanX, topY), 1.2f, lineCol);
-                drawNode->drawSegment(ccp(pos.x - 60.0f, botY), ccp(pos.x + spanX, botY), 1.2f, lineCol);
-                drawNode->drawSegment(ccp(pos.x, botY), ccp(pos.x, topY), 0.9f, ccc4f(0.2f, 0.9f, 1.0f, 0.45f));
+                CCPoint poly[4] = {
+                    ccp(startX, botY),
+                    ccp(startX, topY),
+                    ccp(endX, topY),
+                    ccp(endX, botY)
+                };
+                drawNode->drawPolygon(poly, 4, ccc4f(0.15f, 0.55f, 1.0f, 0.14f), 0.0f, ccc4f(0, 0, 0, 0));
+
+                ccColor4F borderCol = ccc4f(0.85f, 0.95f, 1.0f, 0.9f);
+                drawNode->drawSegment(ccp(startX, topY), ccp(endX, topY), 1.3f, borderCol);
+                drawNode->drawSegment(ccp(startX, botY), ccp(endX, botY), 1.3f, borderCol);
             }
 
-            if (doStaticTrace && (traceOut || traceIn) && obj->m_objectID == 1914 && m_objects) {
+            // 2. Trace In / Trace Out para Static Camera (ID 1914) checando Target Group ID e Center Group ID
+            if (doStaticTrace && obj->m_objectID == 1914 && m_objects) {
                 if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
-                    int targetGID = eff->m_targetGroupID;
-                    if (targetGID > 0) {
+                    int g1 = eff->m_targetGroupID;
+                    int g2 = eff->m_centerGroupID;
+                    if (g1 > 0 || g2 > 0) {
                         CCPoint startPos = obj->getPosition();
-                        ccColor4F traceCol = ccc4f(0.0f, 1.0f, 0.45f, 0.85f);
+                        ccColor4F traceCol = ccc4f(0.0f, 1.0f, 0.45f, 0.9f);
 
                         for (auto* target : CCArrayExt<GameObject*>(m_objects)) {
                             if (!target || target == obj) continue;
-                            if (objectHasGroup(target, targetGID)) {
+                            if ((g1 > 0 && objectHasGroup(target, g1)) || (g2 > 0 && objectHasGroup(target, g2))) {
                                 CCPoint endPos = target->getPosition();
-                                drawNode->drawSegment(startPos, endPos, 1.2f, traceCol);
-                                drawNode->drawDot(endPos, 3.5f, traceCol);
+                                drawNode->drawSegment(startPos, endPos, 1.3f, traceCol);
+                                drawNode->drawDot(endPos, 4.0f, traceCol);
                             }
                         }
                     }
