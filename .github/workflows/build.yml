@@ -1,15 +1,65 @@
 name: Build Geode Mod
 
 on:
-  push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
+  push:
+    branches:
+      - "**"
 
 jobs:
   build:
-    uses: geode-sdk/build-geode-mod/.github/workflows/build.yml@v2
-    with:
-      platforms: [ android64, android32, win ]
-      sdk: nightly
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Win64
+            os: windows-latest
+            target: Win64
+          - platform: Android64
+            os: ubuntu-latest
+            target: Android64
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the mod
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          target: ${{ matrix.target }}
+          sdk: nightly
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.platform }}
+          path: build/*.geode
+
+  merge:
+    name: Merge Universal Package
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: build-Win64
+          path: packages/win
+
+      - name: Download Android build
+        uses: actions/download-artifact@v4
+        with:
+          name: build-Android64
+          path: packages/android
+
+      - name: Merge .geode files
+        run: |
+          mkdir -p merged final
+          unzip -o packages/win/*.geode -d merged
+          unzip -o packages/android/*.geode -d merged
+          cd merged && zip -r ../final/luizgomessampaio.hitbox-colors.geode .
+
+      - name: Upload Universal Mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: HitboxColors-Universal
+          path: final/*.geode
