@@ -1,0 +1,1 @@
+Mod para Geometry Dash (Geode SDK) que adiciona ferramentas práticas diretamente no Editor de Níveis para agilizar a construção, seleção e visualização de objetos, com suporte para Filtro de Seleção, Informações do Level, Trace In / Trace Out para câmera Static e um botão rápido de Preview direto na tela do editor.
