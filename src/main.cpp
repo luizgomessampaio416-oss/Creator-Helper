@@ -492,27 +492,23 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         bool preserveNoTouch = Mod::get()->getSettingValue<bool>("preserve-notouch");
 
-        std::vector<GameObject*> toRemove;
+        int count = 0;
         for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
             if (!obj) continue;
-
-            if (isGameplayObject(obj)) {
-                if (!preserveNoTouch && obj->m_isNoTouch) {
-                    toRemove.push_back(obj);
-                }
-                continue;
-            }
-
-            toRemove.push_back(obj);
+            // Prioridade 1: Se Preservar NoTouch estiver ligado, NUNCA apaga objetos com NoTouch
+            if (preserveNoTouch && obj->m_isNoTouch) continue;
+            // Prioridade 2: Nunca apaga gameplay (blocos solidos, espinhos, portais, orbs, triggers)
+            if (isGameplayObject(obj)) continue;
+            count++;
         }
 
-        if (toRemove.empty()) {
+        if (count == 0) {
             Notification::create("Nenhuma decoracao para apagar!", NotificationIcon::Info, 1.2f)->show();
             return;
         }
 
-        std::string msg = "Deseja apagar <cy>" + std::to_string(toRemove.size()) + "</c> objetos?\n"
-                          "(Toda decoracao sera apagada" + std::string(preserveNoTouch ? ", blocos NoTouch mantidos" : "") + ")";
+        std::string msg = "Deseja apagar <cy>" + std::to_string(count) + "</c> objetos de decoracao?\n"
+                          "(Gameplay" + std::string(preserveNoTouch ? " e NoTouch" : "") + " serao mantidos)";
 
         geode::createQuickPopup(
             "Limpar Decoracao",
@@ -522,29 +518,25 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 if (!btn2) return;
                 if (!m_editorLayer || !m_editorLayer->m_objects) return;
 
-                this->deselectAll();
-
-                std::vector<GameObject*> targets;
+                auto targets = CCArray::create();
                 for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
                     if (!obj) continue;
-
-                    if (isGameplayObject(obj)) {
-                        if (!preserveNoTouch && obj->m_isNoTouch) {
-                            targets.push_back(obj);
-                        }
-                        continue;
-                    }
-
-                    targets.push_back(obj);
+                    if (preserveNoTouch && obj->m_isNoTouch) continue;
+                    if (isGameplayObject(obj)) continue;
+                    targets->addObject(obj);
                 }
 
-                for (auto* obj : targets) {
-                    m_editorLayer->removeObject(obj, false);
-                }
+                if (targets->count() == 0) return;
 
-                this->updateButtons();
+                // Deleta tudo de uma vez pelo sistema nativo do editor (evita crash e suporta Undo)
+                m_fields->m_isFilteringSelection = true;
+                this->deselectAll();
+                this->selectObjects(targets, true);
+                this->onDeleteSelected(nullptr);
+                m_fields->m_isFilteringSelection = false;
+
                 Notification::create(
-                    "Apagados " + std::to_string(targets.size()) + " objetos!",
+                    "Apagados " + std::to_string(targets->count()) + " objetos!",
                     NotificationIcon::Success,
                     1.2f
                 )->show();
