@@ -144,13 +144,10 @@ static int getStaticCameraTargetGroup(GameObject* obj) {
     return 0;
 }
 
-static void syncTraceStatesIfOpen() {
-    auto scene = CCDirector::sharedDirector()->getRunningScene();
-    if (!scene) return;
-    auto groupLayer = scene->getChildByType<SetGroupIDLayer>(0);
-    if (!groupLayer || !groupLayer->m_buttonMenu) return;
-
+static std::vector<CCMenuItemToggler*> getRightSideToggles(SetGroupIDLayer* groupLayer) {
     std::vector<CCMenuItemToggler*> rightToggles;
+    if (!groupLayer || !groupLayer->m_buttonMenu) return rightToggles;
+
     for (auto* node : CCArrayExt<CCNode*>(groupLayer->m_buttonMenu->getChildren())) {
         if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
             if (toggler->getPositionX() > 140.0f) {
@@ -158,10 +155,20 @@ static void syncTraceStatesIfOpen() {
             }
         }
     }
+    // Ordena de cima para baixo: [0] Preview, [1] Playback, [2] Trace Out, [3] Trace In
     std::sort(rightToggles.begin(), rightToggles.end(), [](auto* a, auto* b) {
         return a->getPositionY() > b->getPositionY();
     });
+    return rightToggles;
+}
 
+static void syncTraceStatesIfOpen() {
+    auto scene = CCDirector::sharedDirector()->getRunningScene();
+    if (!scene) return;
+    auto groupLayer = scene->getChildByType<SetGroupIDLayer>(0);
+    if (!groupLayer) return;
+
+    auto rightToggles = getRightSideToggles(groupLayer);
     if (rightToggles.size() >= 4) {
         g_traceOutActive = rightToggles[2]->isToggled();
         g_traceInActive = rightToggles[3]->isToggled();
@@ -303,21 +310,9 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         bool m_isFilteringSelection = false;
     };
 
-    bool isAnySelectedNativePreviewed() {
-        auto selected = this->getSelectedObjects();
-        if (!selected) return false;
-        for (auto* obj : CCArrayExt<GameObject*>(selected)) {
-            if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
-                if (eff->m_isPreview) return true;
-            }
-        }
-        return false;
-    }
-
-    void updatePreviewButtonVisual() {
+    void updatePreviewButtonVisual(bool checked = false) {
         if (!m_fields->m_previewBtn) return;
-        bool active = this->isAnySelectedNativePreviewed();
-        auto newSpr = CCSprite::createWithSpriteFrameName(active ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png");
+        auto newSpr = CCSprite::createWithSpriteFrameName(checked ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png");
         newSpr->setScale(0.65f);
         m_fields->m_previewBtn->setNormalImage(newSpr);
     }
@@ -348,6 +343,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         )->show();
     }
 
+    // Abre o SetGroupIDLayer nativo em segundo plano, clica no proprio toggle PREVIEW oficial do jogo e fecha
     void onToggleNativePreview(CCObject*) {
         auto selected = this->getSelectedObjects();
         if (!selected || selected->count() == 0) {
@@ -355,28 +351,30 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             return;
         }
 
-        bool turnOn = !this->isAnySelectedNativePreviewed();
-        int changed = 0;
-        for (auto* obj : CCArrayExt<GameObject*>(selected)) {
-            if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
-                eff->m_isPreview = turnOn;
-                changed++;
-            }
-        }
+        GameObject* targetObj = selected->count() == 1 ? typeinfo_cast<GameObject*>(selected->objectAtIndex(0)) : nullptr;
+        CCArray* targetArr = selected->count() > 1 ? selected : nullptr;
 
-        if (changed == 0) {
-            Notification::create("Este objeto nao suporta Preview!", NotificationIcon::Warning, 1.0f)->show();
+        auto groupLayer = SetGroupIDLayer::create(targetObj, targetArr);
+        if (!groupLayer) return;
+
+        auto rightToggles = getRightSideToggles(groupLayer);
+        if (rightToggles.empty()) {
             return;
         }
+
+        // rightToggles[0] e exatamente o botao PREVIEW nativo da barra lateral direita
+        auto nativePreviewToggle = rightToggles[0];
+        bool newState = !nativePreviewToggle->isToggled();
+        nativePreviewToggle->activate();
 
         if (m_editorLayer) {
             m_editorLayer->m_previewMode = true;
             m_editorLayer->updatePreviewParticles();
         }
 
-        updatePreviewButtonVisual();
+        updatePreviewButtonVisual(newState);
         Notification::create(
-            turnOn ? "Native Preview: ON" : "Native Preview: OFF",
+            newState ? "Preview: ON" : "Preview: OFF",
             NotificationIcon::Info,
             0.8f
         )->show();
@@ -463,7 +461,8 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        float colX = winSize.width - 122.0f;
+        // Alinhado logo abaixo do REPLACE SELECTED
+        float colX = winSize.width - 118.0f;
 
         auto previewLabel = CCLabelBMFont::create("PREVIEW", "goldFont.fnt");
         previewLabel->setScale(0.30f);
@@ -480,7 +479,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
-        updatePreviewButtonVisual();
+        updatePreviewButtonVisual(false);
 
         auto filterSpr = ButtonSprite::create("FLT", 22, true, "bigFont.fnt", "GJ_button_04.png", 20.0f, 0.30f);
         auto filterBtn = CCMenuItemSpriteExtra::create(
@@ -499,20 +498,19 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
     void selectObject(GameObject* obj, bool ignoreFilters) {
         if (obj) g_capturedCustomFilterID = obj->m_objectID;
         EditorUI::selectObject(obj, ignoreFilters);
-        this->updatePreviewButtonVisual();
+        this->updatePreviewButtonVisual(false);
     }
 
     $override
     void deselectAll() {
         EditorUI::deselectAll();
-        this->updatePreviewButtonVisual();
+        this->updatePreviewButtonVisual(false);
     }
 
     $override
     void selectObjects(CCArray* objs, bool ignoreFilters) {
         if (m_fields->m_isFilteringSelection || !objs || objs->count() <= 1) {
             EditorUI::selectObjects(objs, ignoreFilters);
-            this->updatePreviewButtonVisual();
             return;
         }
 
@@ -520,7 +518,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto filtered = this->filterObjectsArray(objs);
         EditorUI::selectObjects(filtered, ignoreFilters);
         m_fields->m_isFilteringSelection = false;
-        this->updatePreviewButtonVisual();
     }
 
     $override
@@ -537,7 +534,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 }
             }
         }
-        this->updatePreviewButtonVisual();
     }
 
     $override
@@ -554,7 +550,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 }
             }
         }
-        this->updatePreviewButtonVisual();
     }
 };
 
