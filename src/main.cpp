@@ -24,10 +24,7 @@ static bool isActualTriggerID(int id) {
 
 static bool isObjectNoTouch(GameObject* obj) {
     if (!obj) return false;
-    if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
-        return eff->m_isNoTouch;
-    }
-    return false;
+    return obj->m_isNoTouch;
 }
 
 static bool isGameplayObject(GameObject* obj) {
