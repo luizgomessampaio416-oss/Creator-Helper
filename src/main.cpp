@@ -178,64 +178,50 @@ protected:
         this->setTitle("Trigger & Group Info");
 
         auto lel = LevelEditorLayer::get();
-        auto ui = EditorUI::get();
         if (!lel || !lel->m_objects) return true;
 
         int totalTriggers = 0;
         std::map<std::string, int> triggerCounts;
+        std::map<int, int> allLevelGroupCounts;
 
         for (auto* obj : CCArrayExt<GameObject*>(lel->m_objects)) {
             if (!obj) continue;
+
             if (obj->m_objectType == GameObjectType::Modifier && isActualTriggerID(obj->m_objectID)) {
                 totalTriggers++;
                 triggerCounts[getTriggerFriendlyName(obj->m_objectID)]++;
             }
-        }
 
-        std::map<int, int> groupObjectCounts;
-        if (ui) {
-            if (auto selected = ui->getSelectedObjects()) {
-                for (auto* obj : CCArrayExt<GameObject*>(selected)) {
-                    if (!obj) continue;
-                    if (obj->m_groups) {
-                        for (int i = 0; i < 10; ++i) {
-                            int gid = obj->m_groups->at(i);
-                            if (gid > 0) groupObjectCounts[gid] = 0;
-                        }
+            if (obj->m_groups) {
+                for (int i = 0; i < 10; ++i) {
+                    int gid = obj->m_groups->at(i);
+                    if (gid > 0) {
+                        allLevelGroupCounts[gid]++;
                     }
-                    if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
-                        if (eff->m_targetGroupID > 0) groupObjectCounts[eff->m_targetGroupID] = 0;
-                        if (eff->m_centerGroupID > 0) groupObjectCounts[eff->m_centerGroupID] = 0;
-                    }
-                }
-            }
-        }
-
-        if (!groupObjectCounts.empty()) {
-            for (auto* obj : CCArrayExt<GameObject*>(lel->m_objects)) {
-                if (!obj) continue;
-                for (auto& [gid, count] : groupObjectCounts) {
-                    if (objectHasGroup(obj, gid)) count++;
                 }
             }
         }
 
         std::vector<std::string> lines;
         lines.push_back("Total de Triggers no Level: " + std::to_string(totalTriggers));
+        lines.push_back("Total de Groups Usados: " + std::to_string(allLevelGroupCounts.size()));
         lines.push_back("------------------------------");
 
-        if (!groupObjectCounts.empty()) {
-            lines.push_back("[Objetos nos Groups Selecionados]");
-            for (auto const& [gid, count] : groupObjectCounts) {
+        if (allLevelGroupCounts.empty()) {
+            lines.push_back("Nenhum Group ID usado no level.");
+        } else {
+            lines.push_back("[Groups no Level]");
+            for (auto const& [gid, count] : allLevelGroupCounts) {
                 lines.push_back("Group " + std::to_string(gid) + ": " + std::to_string(count) + " objeto(s)");
             }
-            lines.push_back("------------------------------");
         }
+
+        lines.push_back("------------------------------");
 
         if (triggerCounts.empty()) {
             lines.push_back("Nenhum trigger encontrado.");
         } else {
-            lines.push_back("[Detalhamento por Tipo]");
+            lines.push_back("[Detalhamento por Trigger]");
             std::vector<std::pair<std::string, int>> sorted(triggerCounts.begin(), triggerCounts.end());
             std::sort(sorted.begin(), sorted.end(), [](auto const& a, auto const& b) {
                 return a.second > b.second;
@@ -272,7 +258,7 @@ protected:
             float y = contentH - 14.0f - static_cast<float>(i) * lineHeight;
             lbl->setPosition({scrollW * 0.5f, y});
 
-            if (i == 0) lbl->setColor({255, 230, 80});
+            if (i == 0 || i == 1) lbl->setColor({255, 230, 80});
             else if (!lines[i].empty() && lines[i][0] == '[') lbl->setColor({100, 220, 255});
             scroll->m_contentLayer->addChild(lbl);
         }
@@ -462,7 +448,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto infoBtn = CCMenuItemSpriteExtra::create(
             infoSpr, this, menu_selector(CreatorHelperEditorUI::onShowTriggerInfo)
         );
-        infoBtn->setPosition({winSize.width - 178.0f, winSize.height - 20.0f});
+        infoBtn->setPosition({winSize.width - 186.0f, winSize.height - 22.0f});
         infoBtn->setID("trigger-info-btn"_spr);
         topMenu->addChild(infoBtn);
         m_fields->m_triggerInfoBtn = infoBtn;
@@ -473,12 +459,11 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        // Alinhado perfeitamente embaixo de REPLACE SELECTED (X = winSize.width - 134.0f)
         float colX = winSize.width - 134.0f;
 
         auto previewLabel = CCLabelBMFont::create("PREVIEW", "goldFont.fnt");
         previewLabel->setScale(0.28f);
-        previewLabel->setPosition({colX, winSize.height - 102.0f});
+        previewLabel->setPosition({colX, winSize.height - 105.0f});
         previewLabel->setID("portal-preview-label"_spr);
         sideMenu->addChild(previewLabel);
 
@@ -487,7 +472,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto previewBtn = CCMenuItemSpriteExtra::create(
             checkSpr, this, menu_selector(CreatorHelperEditorUI::onToggleNativePreview)
         );
-        previewBtn->setPosition({colX, winSize.height - 118.0f});
+        previewBtn->setPosition({colX, winSize.height - 120.0f});
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
@@ -497,7 +482,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto filterBtn = CCMenuItemSpriteExtra::create(
             filterSpr, this, menu_selector(CreatorHelperEditorUI::onToggleSelectFilter)
         );
-        filterBtn->setPosition({colX, winSize.height - 144.0f});
+        filterBtn->setPosition({colX, winSize.height - 146.0f});
         filterBtn->setID("select-filter-btn"_spr);
         sideMenu->addChild(filterBtn);
         m_fields->m_filterBtn = filterBtn;
@@ -600,41 +585,41 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         drawNode->clear();
 
         if (!Mod::get()->getSettingValue<bool>("enabled")) return;
-        if (!m_editorUI || !Mod::get()->getSettingValue<bool>("static-camera-trace") || !m_objects) return;
-
-        auto selected = m_editorUI->getSelectedObjects();
-        if (!selected || selected->count() == 0) return;
-
+        if (!Mod::get()->getSettingValue<bool>("static-camera-trace") || !m_objects) return;
         if (!g_traceOutActive && !g_traceInActive) return;
 
         ccColor4F traceCol = ccc4f(0.0f, 1.0f, 0.45f, 0.9f);
 
-        for (auto* obj : CCArrayExt<GameObject*>(selected)) {
-            if (!obj) continue;
+        if (g_traceOutActive) {
+            for (auto* cam : CCArrayExt<GameObject*>(m_objects)) {
+                if (!cam || cam->m_objectID != 1914) continue;
+                int camTargetGID = getStaticCameraTargetGroup(cam);
+                if (camTargetGID <= 0) continue;
 
-            if (g_traceOutActive && obj->m_objectID == 1914) {
-                int camTargetGID = getStaticCameraTargetGroup(obj);
-                if (camTargetGID > 0) {
-                    CCPoint startPos = obj->getPosition();
-                    for (auto* target : CCArrayExt<GameObject*>(m_objects)) {
-                        if (!target || target == obj) continue;
-                        if (objectHasGroup(target, camTargetGID)) {
-                            CCPoint endPos = target->getPosition();
-                            drawNode->drawSegment(startPos, endPos, 1.2f, traceCol);
-                            drawNode->drawDot(endPos, 3.5f, traceCol);
-                        }
+                CCPoint startPos = cam->getPosition();
+                for (auto* target : CCArrayExt<GameObject*>(m_objects)) {
+                    if (!target || target == cam) continue;
+                    if (objectHasGroup(target, camTargetGID)) {
+                        CCPoint endPos = target->getPosition();
+                        drawNode->drawSegment(startPos, endPos, 1.2f, traceCol);
+                        drawNode->drawDot(endPos, 3.5f, traceCol);
                     }
                 }
             }
+        }
 
-            if (g_traceInActive && obj->m_groups) {
-                std::vector<int> objGroups;
-                for (int i = 0; i < 10; ++i) {
-                    int gid = obj->m_groups->at(i);
-                    if (gid > 0) objGroups.push_back(gid);
-                }
+        if (g_traceInActive && m_editorUI) {
+            if (auto selected = m_editorUI->getSelectedObjects()) {
+                for (auto* obj : CCArrayExt<GameObject*>(selected)) {
+                    if (!obj || !obj->m_groups) continue;
 
-                if (!objGroups.empty()) {
+                    std::vector<int> objGroups;
+                    for (int i = 0; i < 10; ++i) {
+                        int gid = obj->m_groups->at(i);
+                        if (gid > 0) objGroups.push_back(gid);
+                    }
+                    if (objGroups.empty()) continue;
+
                     CCPoint objPos = obj->getPosition();
                     for (auto* other : CCArrayExt<GameObject*>(m_objects)) {
                         if (!other || other == obj || other->m_objectID != 1914) continue;
