@@ -79,22 +79,15 @@ static bool isGameplayObject(GameObject* obj) {
     return false;
 }
 
-static bool isOriginalIDGameplay(int objectID) {
-    static std::map<int, bool> s_cache;
-    auto it = s_cache.find(objectID);
-    if (it != s_cache.end()) return it->second;
-
-    bool result = false;
-    if (auto sample = GameObject::createWithKey(objectID)) {
-        result = isGameplayObject(sample);
-    }
-    s_cache[objectID] = result;
-    return result;
-}
-
 static bool isStructuralNoTouchBlock(GameObject* obj) {
     if (!obj || !obj->m_isNoTouch) return false;
-    return isOriginalIDGameplay(obj->m_objectID);
+
+    obj->m_isNoTouch = false;
+    obj->customSetup();
+    bool wasGameplay = isGameplayObject(obj);
+    obj->m_isNoTouch = true;
+
+    return wasGameplay;
 }
 
 static std::string getTriggerFriendlyName(int id) {
