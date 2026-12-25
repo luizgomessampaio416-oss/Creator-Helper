@@ -508,7 +508,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        float colX = winSize.width - 126.0f;
+        float colX = winSize.width - 134.0f;
 
         auto previewLabel = CCLabelBMFont::create("PREVIEW", "goldFont.fnt");
         previewLabel->setScale(0.28f);
@@ -521,7 +521,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto previewBtn = CCMenuItemSpriteExtra::create(
             checkSpr, this, menu_selector(CreatorHelperEditorUI::onToggleNativePreview)
         );
-        previewBtn->setPosition({colX, winSize.height - 111.0f});
+        previewBtn->setPosition({colX, winSize.height - 112.0f});
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
@@ -531,7 +531,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto filterBtn = CCMenuItemSpriteExtra::create(
             filterSpr, this, menu_selector(CreatorHelperEditorUI::onToggleSelectFilter)
         );
-        filterBtn->setPosition({colX, winSize.height - 136.0f});
+        filterBtn->setPosition({colX, winSize.height - 137.0f});
         filterBtn->setID("select-filter-btn"_spr);
         sideMenu->addChild(filterBtn);
         m_fields->m_filterBtn = filterBtn;
