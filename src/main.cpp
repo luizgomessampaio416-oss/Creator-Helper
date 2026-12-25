@@ -17,6 +17,7 @@ static bool g_forceSelectFilterActive = false;
 
 static std::set<GameObject*> g_tracedOutCameras;
 static std::set<GameObject*> g_tracedInObjects;
+static std::map<int, bool> s_knownGameplayIDs;
 
 static bool isActualTriggerID(int id) {
     return id != 31;
@@ -79,15 +80,28 @@ static bool isGameplayObject(GameObject* obj) {
     return false;
 }
 
+static void learnObjectTypeIfClean(GameObject* obj) {
+    if (!obj || obj->m_isNoTouch) return;
+    if (s_knownGameplayIDs.find(obj->m_objectID) == s_knownGameplayIDs.end()) {
+        s_knownGameplayIDs[obj->m_objectID] = isGameplayObject(obj);
+    }
+}
+
 static bool isStructuralNoTouchBlock(GameObject* obj) {
     if (!obj || !obj->m_isNoTouch) return false;
 
-    obj->m_isNoTouch = false;
-    obj->customSetup();
-    bool wasGameplay = isGameplayObject(obj);
-    obj->m_isNoTouch = true;
+    auto it = s_knownGameplayIDs.find(obj->m_objectID);
+    if (it != s_knownGameplayIDs.end()) {
+        return it->second;
+    }
 
-    return wasGameplay;
+    bool result = false;
+    if (auto sample = GameObject::createWithKey(obj->m_objectID)) {
+        sample->customSetup();
+        result = isGameplayObject(sample);
+    }
+    s_knownGameplayIDs[obj->m_objectID] = result;
+    return result;
 }
 
 static std::string getTriggerFriendlyName(int id) {
@@ -502,6 +516,11 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         bool preserveNoTouch = Mod::get()->getSettingValue<bool>("preserve-notouch");
 
+        // Primeiro aprende os IDs de objetos sem NoTouch presentes no level
+        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            learnObjectTypeIfClean(obj);
+        }
+
         int count = 0;
         for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
             if (!obj) continue;
@@ -692,7 +711,10 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
     $override
     void selectObject(GameObject* obj, bool ignoreFilters) {
-        if (obj) g_capturedCustomFilterID = obj->m_objectID;
+        if (obj) {
+            g_capturedCustomFilterID = obj->m_objectID;
+            learnObjectTypeIfClean(obj);
+        }
         EditorUI::selectObject(obj, ignoreFilters);
         this->refreshPreviewCheckboxFromSelection();
     }
