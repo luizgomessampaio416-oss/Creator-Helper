@@ -495,9 +495,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         int count = 0;
         for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
             if (!obj) continue;
-            // Prioridade 1: Se Preservar NoTouch estiver ligado, NUNCA apaga objetos com NoTouch
             if (preserveNoTouch && obj->m_isNoTouch) continue;
-            // Prioridade 2: Nunca apaga gameplay (blocos solidos, espinhos, portais, orbs, triggers)
             if (isGameplayObject(obj)) continue;
             count++;
         }
@@ -518,25 +516,23 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 if (!btn2) return;
                 if (!m_editorLayer || !m_editorLayer->m_objects) return;
 
-                auto targets = CCArray::create();
+                this->deselectAll();
+
+                std::vector<GameObject*> targets;
                 for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
                     if (!obj) continue;
                     if (preserveNoTouch && obj->m_isNoTouch) continue;
                     if (isGameplayObject(obj)) continue;
-                    targets->addObject(obj);
+                    targets.push_back(obj);
                 }
 
-                if (targets->count() == 0) return;
+                for (auto* obj : targets) {
+                    m_editorLayer->removeObject(obj, true);
+                }
 
-                // Deleta tudo de uma vez pelo sistema nativo do editor (evita crash e suporta Undo)
-                m_fields->m_isFilteringSelection = true;
-                this->deselectAll();
-                this->selectObjects(targets, true);
-                this->onDeleteSelected(nullptr);
-                m_fields->m_isFilteringSelection = false;
-
+                this->updateButtons();
                 Notification::create(
-                    "Apagados " + std::to_string(targets->count()) + " objetos!",
+                    "Apagados " + std::to_string(targets.size()) + " objetos!",
                     NotificationIcon::Success,
                     1.2f
                 )->show();
