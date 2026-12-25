@@ -144,22 +144,16 @@ static int getStaticCameraTargetGroup(GameObject* obj) {
     return 0;
 }
 
-static std::vector<CCMenuItemToggler*> getRightSideToggles(SetGroupIDLayer* groupLayer) {
-    std::vector<CCMenuItemToggler*> rightToggles;
-    if (!groupLayer || !groupLayer->m_buttonMenu) return rightToggles;
-
-    for (auto* node : CCArrayExt<CCNode*>(groupLayer->m_buttonMenu->getChildren())) {
-        if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
-            if (toggler->getPositionX() > 140.0f) {
-                rightToggles.push_back(toggler);
+static CCMenuItemToggler* findTogglerByIDs(CCNode* root, std::initializer_list<const char*> ids) {
+    if (!root) return nullptr;
+    for (const char* id : ids) {
+        if (auto node = root->getChildByIDRecursive(id)) {
+            if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
+                return toggler;
             }
         }
     }
-    // Ordena de cima para baixo: [0] Preview, [1] Playback, [2] Trace Out, [3] Trace In
-    std::sort(rightToggles.begin(), rightToggles.end(), [](auto* a, auto* b) {
-        return a->getPositionY() > b->getPositionY();
-    });
-    return rightToggles;
+    return nullptr;
 }
 
 static void syncTraceStatesIfOpen() {
@@ -168,10 +162,11 @@ static void syncTraceStatesIfOpen() {
     auto groupLayer = scene->getChildByType<SetGroupIDLayer>(0);
     if (!groupLayer) return;
 
-    auto rightToggles = getRightSideToggles(groupLayer);
-    if (rightToggles.size() >= 4) {
-        g_traceOutActive = rightToggles[2]->isToggled();
-        g_traceInActive = rightToggles[3]->isToggled();
+    if (auto tOut = findTogglerByIDs(groupLayer, {"trace-out-toggle", "trace-out-toggler", "trace-out"})) {
+        g_traceOutActive = tOut->isToggled();
+    }
+    if (auto tIn = findTogglerByIDs(groupLayer, {"trace-in-toggle", "trace-in-toggler", "trace-in"})) {
+        g_traceInActive = tIn->isToggled();
     }
 }
 
@@ -317,6 +312,25 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         m_fields->m_previewBtn->setNormalImage(newSpr);
     }
 
+    void refreshPreviewCheckboxFromSelection() {
+        auto selected = this->getSelectedObjects();
+        if (!selected || selected->count() == 0) {
+            updatePreviewButtonVisual(false);
+            return;
+        }
+
+        GameObject* targetObj = selected->count() == 1 ? typeinfo_cast<GameObject*>(selected->objectAtIndex(0)) : nullptr;
+        CCArray* targetArr = selected->count() > 1 ? selected : nullptr;
+
+        if (auto groupLayer = SetGroupIDLayer::create(targetObj, targetArr)) {
+            if (auto prevToggle = findTogglerByIDs(groupLayer, {"preview-toggle", "preview-toggler", "preview"})) {
+                updatePreviewButtonVisual(prevToggle->isToggled());
+                return;
+            }
+        }
+        updatePreviewButtonVisual(false);
+    }
+
     void updateFilterButtonVisual() {
         if (!m_fields->m_filterBtn) return;
         if (auto spr = typeinfo_cast<ButtonSprite*>(m_fields->m_filterBtn->getNormalImage())) {
@@ -343,7 +357,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         )->show();
     }
 
-    // Abre o SetGroupIDLayer nativo em segundo plano, clica no proprio toggle PREVIEW oficial do jogo e fecha
     void onToggleNativePreview(CCObject*) {
         auto selected = this->getSelectedObjects();
         if (!selected || selected->count() == 0) {
@@ -357,13 +370,12 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto groupLayer = SetGroupIDLayer::create(targetObj, targetArr);
         if (!groupLayer) return;
 
-        auto rightToggles = getRightSideToggles(groupLayer);
-        if (rightToggles.empty()) {
+        auto nativePreviewToggle = findTogglerByIDs(groupLayer, {"preview-toggle", "preview-toggler", "preview"});
+        if (!nativePreviewToggle) {
+            Notification::create("Este objeto nao tem Preview!", NotificationIcon::Warning, 1.0f)->show();
             return;
         }
 
-        // rightToggles[0] e exatamente o botao PREVIEW nativo da barra lateral direita
-        auto nativePreviewToggle = rightToggles[0];
         bool newState = !nativePreviewToggle->isToggled();
         nativePreviewToggle->activate();
 
@@ -461,11 +473,11 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        // Alinhado logo abaixo do REPLACE SELECTED
-        float colX = winSize.width - 118.0f;
+        // Alinhado perfeitamente embaixo de REPLACE SELECTED (X = winSize.width - 134.0f)
+        float colX = winSize.width - 134.0f;
 
         auto previewLabel = CCLabelBMFont::create("PREVIEW", "goldFont.fnt");
-        previewLabel->setScale(0.30f);
+        previewLabel->setScale(0.28f);
         previewLabel->setPosition({colX, winSize.height - 102.0f});
         previewLabel->setID("portal-preview-label"_spr);
         sideMenu->addChild(previewLabel);
@@ -498,7 +510,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
     void selectObject(GameObject* obj, bool ignoreFilters) {
         if (obj) g_capturedCustomFilterID = obj->m_objectID;
         EditorUI::selectObject(obj, ignoreFilters);
-        this->updatePreviewButtonVisual(false);
+        this->refreshPreviewCheckboxFromSelection();
     }
 
     $override
