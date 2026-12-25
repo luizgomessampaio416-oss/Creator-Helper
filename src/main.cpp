@@ -340,9 +340,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto newSpr = CCSprite::createWithSpriteFrameName(checked ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png");
         newSpr->setScale(0.65f);
         m_fields->m_previewBtn->setNormalImage(newSpr);
-        CCSize scaledSize = newSpr->getContentSize() * 0.65f;
-        m_fields->m_previewBtn->setContentSize(scaledSize);
-        newSpr->setPosition(scaledSize * 0.5f);
     }
 
     void refreshPreviewCheckboxFromSelection() {
@@ -521,7 +518,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto previewBtn = CCMenuItemSpriteExtra::create(
             checkSpr, this, menu_selector(CreatorHelperEditorUI::onToggleNativePreview)
         );
-        previewBtn->setPosition({colX, winSize.height - 112.0f});
+        previewBtn->setPosition({colX + 10.0f, winSize.height - 112.0f});
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
