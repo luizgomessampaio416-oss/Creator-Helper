@@ -64,7 +64,6 @@ static bool isGameplayObject(GameObject* obj) {
         case GameObjectType::DashRing:
         case GameObjectType::GravityDashRing:
         case GameObjectType::CollisionObject:
-        case GameObjectType::Special:
         case GameObjectType::SwingPortal:
         case GameObjectType::GravityTogglePortal:
         case GameObjectType::SpiderOrb:
