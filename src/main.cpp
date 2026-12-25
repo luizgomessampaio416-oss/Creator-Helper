@@ -15,7 +15,6 @@ using namespace geode::prelude;
 static int g_capturedCustomFilterID = 0;
 static bool g_forceSelectFilterActive = false;
 
-// Armazena individualmente cada Camera Static com Trace Out ativo e cada Objeto com Trace In ativo
 static std::set<GameObject*> g_tracedOutCameras;
 static std::set<GameObject*> g_tracedInObjects;
 
@@ -158,7 +157,6 @@ static CCMenuItemToggler* findTogglerByIDs(CCNode* root, std::initializer_list<c
     return nullptr;
 }
 
-// Sincroniza individualmente APENAS os objetos que estao sendo editados no SetGroupIDLayer aberto
 static void syncIndividualTracesIfOpen() {
     auto scene = CCDirector::sharedDirector()->getRunningScene();
     if (!scene) return;
@@ -172,6 +170,24 @@ static void syncIndividualTracesIfOpen() {
 
     auto tOut = findTogglerByIDs(groupLayer, {"trace-out-toggle", "trace-out-toggler", "trace-out"});
     auto tIn = findTogglerByIDs(groupLayer, {"trace-in-toggle", "trace-in-toggler", "trace-in"});
+
+    if ((!tOut || !tIn) && groupLayer->m_buttonMenu) {
+        std::vector<CCMenuItemToggler*> rightToggles;
+        for (auto* node : CCArrayExt<CCNode*>(groupLayer->m_buttonMenu->getChildren())) {
+            if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
+                if (toggler->getPositionX() > 140.0f) {
+                    rightToggles.push_back(toggler);
+                }
+            }
+        }
+        std::sort(rightToggles.begin(), rightToggles.end(), [](auto* a, auto* b) {
+            return a->getPositionY() > b->getPositionY();
+        });
+        if (rightToggles.size() >= 4) {
+            if (!tOut) tOut = rightToggles[2];
+            if (!tIn) tIn = rightToggles[3];
+        }
+    }
 
     for (auto* obj : CCArrayExt<GameObject*>(selected)) {
         if (!obj) continue;
@@ -197,7 +213,7 @@ static void syncIndividualTracesIfOpen() {
 class TriggerInfoPopup : public geode::Popup {
 protected:
     bool init() {
-        if (!Popup::init(330.0f, 240.0f)) return false;
+        if (!Popup::init(330.0f, 245.0f)) return false;
 
         this->setTitle("Trigger & Group Info");
 
@@ -226,10 +242,16 @@ protected:
             }
         }
 
+        auto layerSize = m_mainLayer->getContentSize();
+
+        std::string summaryText = "Triggers: " + std::to_string(totalTriggers) +
+                                  "  |  Groups: " + std::to_string(allLevelGroupCounts.size());
+        auto summaryLbl = CCLabelBMFont::create(summaryText.c_str(), "goldFont.fnt");
+        summaryLbl->setScale(0.46f);
+        summaryLbl->setPosition({layerSize.width * 0.5f, layerSize.height - 44.0f});
+        m_mainLayer->addChild(summaryLbl);
+
         std::vector<std::string> lines;
-        lines.push_back("Total de Triggers no Level: " + std::to_string(totalTriggers));
-        lines.push_back("Total de Groups Usados: " + std::to_string(allLevelGroupCounts.size()));
-        lines.push_back("------------------------------");
 
         if (allLevelGroupCounts.empty()) {
             lines.push_back("Nenhum Group ID usado no level.");
@@ -255,21 +277,20 @@ protected:
             }
         }
 
-        auto layerSize = m_mainLayer->getContentSize();
         float scrollW = 290.0f;
-        float scrollH = 175.0f;
+        float scrollH = 165.0f;
 
         auto bg = CCScale9Sprite::create("square02b_001.png");
         bg->setColor({0, 0, 0});
         bg->setOpacity(90);
         bg->setContentSize({scrollW, scrollH});
-        bg->setPosition({layerSize.width * 0.5f, layerSize.height * 0.5f - 12.0f});
+        bg->setPosition({layerSize.width * 0.5f, layerSize.height * 0.5f - 18.0f});
         m_mainLayer->addChild(bg);
 
         auto scroll = ScrollLayer::create({scrollW, scrollH});
         scroll->setAnchorPoint({0.5f, 0.5f});
         scroll->ignoreAnchorPointForPosition(false);
-        scroll->setPosition({layerSize.width * 0.5f, layerSize.height * 0.5f - 12.0f});
+        scroll->setPosition({layerSize.width * 0.5f, layerSize.height * 0.5f - 18.0f});
 
         float lineHeight = 18.0f;
         float contentH = std::max(scrollH, static_cast<float>(lines.size()) * lineHeight + 14.0f);
@@ -282,8 +303,7 @@ protected:
             float y = contentH - 14.0f - static_cast<float>(i) * lineHeight;
             lbl->setPosition({scrollW * 0.5f, y});
 
-            if (i == 0 || i == 1) lbl->setColor({255, 230, 80});
-            else if (!lines[i].empty() && lines[i][0] == '[') lbl->setColor({100, 220, 255});
+            if (!lines[i].empty() && lines[i][0] == '[') lbl->setColor({100, 220, 255});
             scroll->m_contentLayer->addChild(lbl);
         }
 
@@ -485,12 +505,11 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        // Alinhado perfeitamente embaixo de REPLACE SELECTED (X = winSize.width - 144.0f)
-        float colX = winSize.width - 144.0f;
+        float colX = winSize.width - 134.0f;
 
         auto previewLabel = CCLabelBMFont::create("PREVIEW", "goldFont.fnt");
         previewLabel->setScale(0.28f);
-        previewLabel->setPosition({colX, winSize.height - 98.0f});
+        previewLabel->setPosition({colX, winSize.height - 96.0f});
         previewLabel->setID("portal-preview-label"_spr);
         sideMenu->addChild(previewLabel);
 
@@ -499,7 +518,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto previewBtn = CCMenuItemSpriteExtra::create(
             checkSpr, this, menu_selector(CreatorHelperEditorUI::onToggleNativePreview)
         );
-        previewBtn->setPosition({colX, winSize.height - 113.0f});
+        previewBtn->setPosition({colX, winSize.height - 111.0f});
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
@@ -509,7 +528,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto filterBtn = CCMenuItemSpriteExtra::create(
             filterSpr, this, menu_selector(CreatorHelperEditorUI::onToggleSelectFilter)
         );
-        filterBtn->setPosition({colX, winSize.height - 138.0f});
+        filterBtn->setPosition({colX, winSize.height - 136.0f});
         filterBtn->setID("select-filter-btn"_spr);
         sideMenu->addChild(filterBtn);
         m_fields->m_filterBtn = filterBtn;
@@ -625,7 +644,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
 
         ccColor4F traceCol = ccc4f(0.0f, 1.0f, 0.45f, 0.9f);
 
-        // 1. TRACE OUT INDIVIDUAL: Apenas para cada Static Camera onde voce ativou o Trace Out
         if (!g_tracedOutCameras.empty()) {
             for (auto* cam : g_tracedOutCameras) {
                 if (!cam || !cam->getParent() || cam->m_objectID != 1914) continue;
@@ -644,7 +662,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
             }
         }
 
-        // 2. TRACE IN INDIVIDUAL: Apenas para cada objeto onde voce ativou o Trace In (continuamente, mesmo desmarcado)
         if (!g_tracedInObjects.empty()) {
             for (auto* obj : g_tracedInObjects) {
                 if (!obj || !obj->getParent() || !obj->m_groups) continue;
