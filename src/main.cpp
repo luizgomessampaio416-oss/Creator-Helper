@@ -505,7 +505,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        float colX = winSize.width - 122.0f;
+        float colX = winSize.width - 126.0f;
 
         auto previewLabel = CCLabelBMFont::create("PREVIEW", "goldFont.fnt");
         previewLabel->setScale(0.28f);
