@@ -518,7 +518,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto previewBtn = CCMenuItemSpriteExtra::create(
             checkSpr, this, menu_selector(CreatorHelperEditorUI::onToggleNativePreview)
         );
-        previewBtn->setPosition({colX + 10.0f, winSize.height - 112.0f});
+        previewBtn->setPosition({colX + 4.0f, winSize.height - 109.0f});
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
@@ -528,7 +528,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto filterBtn = CCMenuItemSpriteExtra::create(
             filterSpr, this, menu_selector(CreatorHelperEditorUI::onToggleSelectFilter)
         );
-        filterBtn->setPosition({colX, winSize.height - 137.0f});
+        filterBtn->setPosition({colX, winSize.height - 139.0f});
         filterBtn->setID("select-filter-btn"_spr);
         sideMenu->addChild(filterBtn);
         m_fields->m_filterBtn = filterBtn;
