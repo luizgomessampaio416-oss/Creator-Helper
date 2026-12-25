@@ -22,9 +22,12 @@ static bool isActualTriggerID(int id) {
     return id != 31;
 }
 
-static bool isObjectNoTouch(GameObject* obj) {
-    if (!obj) return false;
-    return obj->m_isNoTouch;
+static bool isStructuralNoTouchBlock(GameObject* obj) {
+    if (!obj || !obj->m_isNoTouch) return false;
+    if (obj->m_width > 1.0f && obj->m_height > 1.0f) {
+        return true;
+    }
+    return false;
 }
 
 static bool isGameplayObject(GameObject* obj) {
@@ -500,7 +503,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         int count = 0;
         for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
             if (!obj) continue;
-            if (preserveNoTouch && isObjectNoTouch(obj)) continue;
+            if (preserveNoTouch && isStructuralNoTouchBlock(obj)) continue;
             if (isGameplayObject(obj)) continue;
             count++;
         }
@@ -511,7 +514,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         std::string msg = "Deseja apagar <cy>" + std::to_string(count) + "</c> objetos de decoracao?\n"
-                          "(Gameplay" + std::string(preserveNoTouch ? " e NoTouch" : "") + " serao mantidos)";
+                          "(Gameplay" + std::string(preserveNoTouch ? " e blocos NoTouch" : "") + " serao mantidos)";
 
         geode::createQuickPopup(
             "Limpar Decoracao",
@@ -526,7 +529,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 std::vector<GameObject*> targets;
                 for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
                     if (!obj) continue;
-                    if (preserveNoTouch && isObjectNoTouch(obj)) continue;
+                    if (preserveNoTouch && isStructuralNoTouchBlock(obj)) continue;
                     if (isGameplayObject(obj)) continue;
                     targets.push_back(obj);
                 }
