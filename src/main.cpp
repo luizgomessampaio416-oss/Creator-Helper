@@ -75,7 +75,6 @@ static bool isGameplayObject(GameObject* obj) {
             break;
     }
 
-    // StartPos (ID 31) e blocos de colisao/gameplay extras
     if (obj->m_objectID == 31) return true;
 
     return false;
@@ -496,8 +495,14 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         std::vector<GameObject*> toRemove;
         for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
             if (!obj) continue;
-            if (isGameplayObject(obj)) continue;
-            if (preserveNoTouch && obj->m_isNoTouch) continue;
+
+            if (isGameplayObject(obj)) {
+                if (!preserveNoTouch && obj->m_isNoTouch) {
+                    toRemove.push_back(obj);
+                }
+                continue;
+            }
+
             toRemove.push_back(obj);
         }
 
@@ -506,8 +511,8 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             return;
         }
 
-        std::string msg = "Deseja apagar <cy>" + std::to_string(toRemove.size()) + "</c> objetos de decoracao?\n"
-                          "(Gameplay" + std::string(preserveNoTouch ? " e NoTouch" : "") + " serao mantidos)";
+        std::string msg = "Deseja apagar <cy>" + std::to_string(toRemove.size()) + "</c> objetos?\n"
+                          "(Toda decoracao sera apagada" + std::string(preserveNoTouch ? ", blocos NoTouch mantidos" : "") + ")";
 
         geode::createQuickPopup(
             "Limpar Decoracao",
@@ -522,8 +527,14 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 std::vector<GameObject*> targets;
                 for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
                     if (!obj) continue;
-                    if (isGameplayObject(obj)) continue;
-                    if (preserveNoTouch && obj->m_isNoTouch) continue;
+
+                    if (isGameplayObject(obj)) {
+                        if (!preserveNoTouch && obj->m_isNoTouch) {
+                            targets.push_back(obj);
+                        }
+                        continue;
+                    }
+
                     targets.push_back(obj);
                 }
 
@@ -647,7 +658,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         m_fields->m_filterBtn = filterBtn;
         updateFilterButtonVisual();
 
-        // Botao Limpar Decoracao no espaco vazio da aba Delete
         if (m_deleteMenu) {
             auto cleanSpr = ButtonSprite::create("CLEAN\nDECO", 24, true, "bigFont.fnt", "GJ_button_06.png", 24.0f, 0.22f);
             cleanSpr->setScale(0.78f);
@@ -656,7 +666,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             );
             cleanBtn->setID("clean-deco-btn"_spr);
 
-            // Alinha exatamente na coluna da direita, abaixo do Layout Mode e ao lado do Delete All StartPos
             CCPoint targetPos = {23.0f, -66.0f};
             if (auto delStartPos = m_deleteMenu->getChildByID("delete-all-startpos-btn")) {
                 targetPos.y = delStartPos->getPositionY();
@@ -664,7 +673,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             if (auto layoutModeBtn = m_deleteMenu->getChildByIDRecursive("raydeeux.layoutmodeforeditor/layout-mode-btn")) {
                 targetPos.x = layoutModeBtn->getPositionX();
             } else {
-                // Fallback automatico pegando o X do botao superior direito de m_deleteMenu
                 float maxX = -9999.0f;
                 float minY = 9999.0f;
                 for (auto* child : CCArrayExt<CCNode*>(m_deleteMenu->getChildren())) {
