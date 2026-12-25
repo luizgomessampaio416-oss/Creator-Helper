@@ -29,6 +29,12 @@
 			"name": "Ativar Preview de Portais no Editor",
 			"type": "bool",
 			"default": true
+		},
+		"preserve-notouch": {
+			"name": "Preservar NoTouch ao Limpar",
+			"description": "Mantem os objetos marcados com NoTouch intactos ao apagar a decoracao do level.",
+			"type": "bool",
+			"default": true
 		}
 	}
 }
