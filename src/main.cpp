@@ -22,6 +22,65 @@ static bool isActualTriggerID(int id) {
     return id != 31;
 }
 
+static bool isGameplayObject(GameObject* obj) {
+    if (!obj) return true;
+
+    switch (obj->m_objectType) {
+        case GameObjectType::Solid:
+        case GameObjectType::Hazard:
+        case GameObjectType::InverseGravityPortal:
+        case GameObjectType::NormalGravityPortal:
+        case GameObjectType::ShipPortal:
+        case GameObjectType::CubePortal:
+        case GameObjectType::YellowJumpPad:
+        case GameObjectType::PinkJumpPad:
+        case GameObjectType::GravityPad:
+        case GameObjectType::YellowJumpRing:
+        case GameObjectType::PinkJumpRing:
+        case GameObjectType::GravityRing:
+        case GameObjectType::InverseMirrorPortal:
+        case GameObjectType::NormalMirrorPortal:
+        case GameObjectType::BallPortal:
+        case GameObjectType::RegularSizePortal:
+        case GameObjectType::MiniSizePortal:
+        case GameObjectType::UfoPortal:
+        case GameObjectType::Modifier:
+        case GameObjectType::Breakable:
+        case GameObjectType::SecretCoin:
+        case GameObjectType::DualPortal:
+        case GameObjectType::SoloPortal:
+        case GameObjectType::Slope:
+        case GameObjectType::WavePortal:
+        case GameObjectType::RobotPortal:
+        case GameObjectType::TeleportPortal:
+        case GameObjectType::GreenRing:
+        case GameObjectType::Collectible:
+        case GameObjectType::UserCoin:
+        case GameObjectType::DropRing:
+        case GameObjectType::SpiderPortal:
+        case GameObjectType::RedJumpPad:
+        case GameObjectType::RedJumpRing:
+        case GameObjectType::CustomRing:
+        case GameObjectType::DashRing:
+        case GameObjectType::GravityDashRing:
+        case GameObjectType::CollisionObject:
+        case GameObjectType::Special:
+        case GameObjectType::SwingPortal:
+        case GameObjectType::GravityTogglePortal:
+        case GameObjectType::SpiderOrb:
+        case GameObjectType::SpiderPad:
+        case GameObjectType::TeleportOrb:
+            return true;
+        default:
+            break;
+    }
+
+    // StartPos (ID 31) e blocos de colisao/gameplay extras
+    if (obj->m_objectID == 31) return true;
+
+    return false;
+}
+
 static std::string getTriggerFriendlyName(int id) {
     switch (id) {
         case 29:   return "Color (BG)";
@@ -332,6 +391,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         CCMenuItemSpriteExtra* m_previewBtn = nullptr;
         CCMenuItemSpriteExtra* m_filterBtn = nullptr;
         CCMenuItemSpriteExtra* m_triggerInfoBtn = nullptr;
+        CCMenuItemSpriteExtra* m_cleanDecoBtn = nullptr;
         bool m_isFilteringSelection = false;
     };
 
@@ -426,6 +486,59 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         if (auto popup = TriggerInfoPopup::create()) {
             popup->show();
         }
+    }
+
+    void onCleanDecoConfirm(CCObject*) {
+        if (!m_editorLayer || !m_editorLayer->m_objects) return;
+
+        bool preserveNoTouch = Mod::get()->getSettingValue<bool>("preserve-notouch");
+
+        std::vector<GameObject*> toRemove;
+        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            if (!obj) continue;
+            if (isGameplayObject(obj)) continue;
+            if (preserveNoTouch && obj->m_isNoTouch) continue;
+            toRemove.push_back(obj);
+        }
+
+        if (toRemove.empty()) {
+            Notification::create("Nenhuma decoracao para apagar!", NotificationIcon::Info, 1.2f)->show();
+            return;
+        }
+
+        std::string msg = "Deseja apagar <cy>" + std::to_string(toRemove.size()) + "</c> objetos de decoracao?\n"
+                          "(Gameplay" + std::string(preserveNoTouch ? " e NoTouch" : "") + " serao mantidos)";
+
+        geode::createQuickPopup(
+            "Limpar Decoracao",
+            msg,
+            "Cancelar", "Apagar",
+            [this, preserveNoTouch](auto*, bool btn2) {
+                if (!btn2) return;
+                if (!m_editorLayer || !m_editorLayer->m_objects) return;
+
+                this->deselectAll();
+
+                std::vector<GameObject*> targets;
+                for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+                    if (!obj) continue;
+                    if (isGameplayObject(obj)) continue;
+                    if (preserveNoTouch && obj->m_isNoTouch) continue;
+                    targets.push_back(obj);
+                }
+
+                for (auto* obj : targets) {
+                    m_editorLayer->removeObject(obj, false);
+                }
+
+                this->updateButtons();
+                Notification::create(
+                    "Apagados " + std::to_string(targets.size()) + " objetos!",
+                    NotificationIcon::Success,
+                    1.2f
+                )->show();
+            }
+        );
     }
 
     CCArray* filterObjectsArray(CCArray* objs) {
@@ -533,6 +646,40 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         sideMenu->addChild(filterBtn);
         m_fields->m_filterBtn = filterBtn;
         updateFilterButtonVisual();
+
+        // Botao Limpar Decoracao no espaco vazio da aba Delete
+        if (m_deleteMenu) {
+            auto cleanSpr = ButtonSprite::create("CLEAN\nDECO", 24, true, "bigFont.fnt", "GJ_button_06.png", 24.0f, 0.22f);
+            cleanSpr->setScale(0.78f);
+            auto cleanBtn = CCMenuItemSpriteExtra::create(
+                cleanSpr, this, menu_selector(CreatorHelperEditorUI::onCleanDecoConfirm)
+            );
+            cleanBtn->setID("clean-deco-btn"_spr);
+
+            // Alinha exatamente na coluna da direita, abaixo do Layout Mode e ao lado do Delete All StartPos
+            CCPoint targetPos = {23.0f, -66.0f};
+            if (auto delStartPos = m_deleteMenu->getChildByID("delete-all-startpos-btn")) {
+                targetPos.y = delStartPos->getPositionY();
+            }
+            if (auto layoutModeBtn = m_deleteMenu->getChildByIDRecursive("raydeeux.layoutmodeforeditor/layout-mode-btn")) {
+                targetPos.x = layoutModeBtn->getPositionX();
+            } else {
+                // Fallback automatico pegando o X do botao superior direito de m_deleteMenu
+                float maxX = -9999.0f;
+                float minY = 9999.0f;
+                for (auto* child : CCArrayExt<CCNode*>(m_deleteMenu->getChildren())) {
+                    if (!child) continue;
+                    if (child->getPositionX() > maxX) maxX = child->getPositionX();
+                    if (child->getPositionY() < minY) minY = child->getPositionY();
+                }
+                if (maxX > -9000.0f) targetPos.x = maxX;
+                if (minY < 9000.0f) targetPos.y = minY;
+            }
+
+            cleanBtn->setPosition(targetPos);
+            m_deleteMenu->addChild(cleanBtn);
+            m_fields->m_cleanDecoBtn = cleanBtn;
+        }
 
         return true;
     }
