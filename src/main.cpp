@@ -22,6 +22,14 @@ static bool isActualTriggerID(int id) {
     return id != 31;
 }
 
+static bool isObjectNoTouch(GameObject* obj) {
+    if (!obj) return false;
+    if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
+        return eff->m_isNoTouch;
+    }
+    return false;
+}
+
 static bool isGameplayObject(GameObject* obj) {
     if (!obj) return true;
 
@@ -495,7 +503,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         int count = 0;
         for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
             if (!obj) continue;
-            if (preserveNoTouch && obj->m_isNoTouch) continue;
+            if (preserveNoTouch && isObjectNoTouch(obj)) continue;
             if (isGameplayObject(obj)) continue;
             count++;
         }
@@ -521,7 +529,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 std::vector<GameObject*> targets;
                 for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
                     if (!obj) continue;
-                    if (preserveNoTouch && obj->m_isNoTouch) continue;
+                    if (preserveNoTouch && isObjectNoTouch(obj)) continue;
                     if (isGameplayObject(obj)) continue;
                     targets.push_back(obj);
                 }
