@@ -307,8 +307,8 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto selected = this->getSelectedObjects();
         if (!selected) return false;
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
-            if (obj && obj->m_shouldPreview) {
-                return true;
+            if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
+                if (eff->m_isPreview) return true;
             }
         }
         return false;
@@ -356,9 +356,17 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         bool turnOn = !this->isAnySelectedNativePreviewed();
+        int changed = 0;
         for (auto* obj : CCArrayExt<GameObject*>(selected)) {
-            if (!obj) continue;
-            obj->m_shouldPreview = turnOn;
+            if (auto eff = typeinfo_cast<EffectGameObject*>(obj)) {
+                eff->m_isPreview = turnOn;
+                changed++;
+            }
+        }
+
+        if (changed == 0) {
+            Notification::create("Este objeto nao suporta Preview!", NotificationIcon::Warning, 1.0f)->show();
+            return;
         }
 
         if (m_editorLayer) {
