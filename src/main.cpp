@@ -4,6 +4,7 @@
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -14,8 +15,9 @@ using namespace geode::prelude;
 static int g_capturedCustomFilterID = 0;
 static bool g_forceSelectFilterActive = false;
 
-static bool g_traceOutActive = false;
-static bool g_traceInActive = false;
+// Armazena individualmente cada Camera Static com Trace Out ativo e cada Objeto com Trace In ativo
+static std::set<GameObject*> g_tracedOutCameras;
+static std::set<GameObject*> g_tracedInObjects;
 
 static bool isActualTriggerID(int id) {
     return id != 31;
@@ -156,17 +158,39 @@ static CCMenuItemToggler* findTogglerByIDs(CCNode* root, std::initializer_list<c
     return nullptr;
 }
 
-static void syncTraceStatesIfOpen() {
+// Sincroniza individualmente APENAS os objetos que estao sendo editados no SetGroupIDLayer aberto
+static void syncIndividualTracesIfOpen() {
     auto scene = CCDirector::sharedDirector()->getRunningScene();
     if (!scene) return;
     auto groupLayer = scene->getChildByType<SetGroupIDLayer>(0);
     if (!groupLayer) return;
 
-    if (auto tOut = findTogglerByIDs(groupLayer, {"trace-out-toggle", "trace-out-toggler", "trace-out"})) {
-        g_traceOutActive = tOut->isToggled();
-    }
-    if (auto tIn = findTogglerByIDs(groupLayer, {"trace-in-toggle", "trace-in-toggler", "trace-in"})) {
-        g_traceInActive = tIn->isToggled();
+    auto ui = EditorUI::get();
+    if (!ui) return;
+    auto selected = ui->getSelectedObjects();
+    if (!selected || selected->count() == 0) return;
+
+    auto tOut = findTogglerByIDs(groupLayer, {"trace-out-toggle", "trace-out-toggler", "trace-out"});
+    auto tIn = findTogglerByIDs(groupLayer, {"trace-in-toggle", "trace-in-toggler", "trace-in"});
+
+    for (auto* obj : CCArrayExt<GameObject*>(selected)) {
+        if (!obj) continue;
+
+        if (tOut && obj->m_objectID == 1914) {
+            if (tOut->isToggled()) {
+                g_tracedOutCameras.insert(obj);
+            } else {
+                g_tracedOutCameras.erase(obj);
+            }
+        }
+
+        if (tIn) {
+            if (tIn->isToggled()) {
+                g_tracedInObjects.insert(obj);
+            } else {
+                g_tracedInObjects.erase(obj);
+            }
+        }
     }
 }
 
@@ -433,6 +457,8 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
     bool init(LevelEditorLayer* editorLayer) {
         g_capturedCustomFilterID = 0;
         g_forceSelectFilterActive = false;
+        g_tracedOutCameras.clear();
+        g_tracedInObjects.clear();
         if (!EditorUI::init(editorLayer)) return false;
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
@@ -459,11 +485,12 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         this->addChild(sideMenu, 100);
         m_fields->m_sideMenu = sideMenu;
 
-        float colX = winSize.width - 134.0f;
+        // Alinhado perfeitamente embaixo de REPLACE SELECTED (X = winSize.width - 144.0f)
+        float colX = winSize.width - 144.0f;
 
         auto previewLabel = CCLabelBMFont::create("PREVIEW", "goldFont.fnt");
         previewLabel->setScale(0.28f);
-        previewLabel->setPosition({colX, winSize.height - 105.0f});
+        previewLabel->setPosition({colX, winSize.height - 98.0f});
         previewLabel->setID("portal-preview-label"_spr);
         sideMenu->addChild(previewLabel);
 
@@ -472,7 +499,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto previewBtn = CCMenuItemSpriteExtra::create(
             checkSpr, this, menu_selector(CreatorHelperEditorUI::onToggleNativePreview)
         );
-        previewBtn->setPosition({colX, winSize.height - 120.0f});
+        previewBtn->setPosition({colX, winSize.height - 113.0f});
         previewBtn->setID("portal-preview-btn"_spr);
         sideMenu->addChild(previewBtn);
         m_fields->m_previewBtn = previewBtn;
@@ -482,7 +509,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         auto filterBtn = CCMenuItemSpriteExtra::create(
             filterSpr, this, menu_selector(CreatorHelperEditorUI::onToggleSelectFilter)
         );
-        filterBtn->setPosition({colX, winSize.height - 146.0f});
+        filterBtn->setPosition({colX, winSize.height - 138.0f});
         filterBtn->setID("select-filter-btn"_spr);
         sideMenu->addChild(filterBtn);
         m_fields->m_filterBtn = filterBtn;
@@ -556,10 +583,19 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
     };
 
     $override
+    void removeObject(GameObject* obj, bool noUndo) {
+        if (obj) {
+            g_tracedOutCameras.erase(obj);
+            g_tracedInObjects.erase(obj);
+        }
+        LevelEditorLayer::removeObject(obj, noUndo);
+    }
+
+    $override
     void updateVisibility(float dt) {
         LevelEditorLayer::updateVisibility(dt);
 
-        syncTraceStatesIfOpen();
+        syncIndividualTracesIfOpen();
 
         bool isTesting = (m_playbackMode != PlaybackMode::Not);
 
@@ -586,13 +622,13 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
 
         if (!Mod::get()->getSettingValue<bool>("enabled")) return;
         if (!Mod::get()->getSettingValue<bool>("static-camera-trace") || !m_objects) return;
-        if (!g_traceOutActive && !g_traceInActive) return;
 
         ccColor4F traceCol = ccc4f(0.0f, 1.0f, 0.45f, 0.9f);
 
-        if (g_traceOutActive) {
-            for (auto* cam : CCArrayExt<GameObject*>(m_objects)) {
-                if (!cam || cam->m_objectID != 1914) continue;
+        // 1. TRACE OUT INDIVIDUAL: Apenas para cada Static Camera onde voce ativou o Trace Out
+        if (!g_tracedOutCameras.empty()) {
+            for (auto* cam : g_tracedOutCameras) {
+                if (!cam || !cam->getParent() || cam->m_objectID != 1914) continue;
                 int camTargetGID = getStaticCameraTargetGroup(cam);
                 if (camTargetGID <= 0) continue;
 
@@ -608,27 +644,26 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
             }
         }
 
-        if (g_traceInActive && m_editorUI) {
-            if (auto selected = m_editorUI->getSelectedObjects()) {
-                for (auto* obj : CCArrayExt<GameObject*>(selected)) {
-                    if (!obj || !obj->m_groups) continue;
+        // 2. TRACE IN INDIVIDUAL: Apenas para cada objeto onde voce ativou o Trace In (continuamente, mesmo desmarcado)
+        if (!g_tracedInObjects.empty()) {
+            for (auto* obj : g_tracedInObjects) {
+                if (!obj || !obj->getParent() || !obj->m_groups) continue;
 
-                    std::vector<int> objGroups;
-                    for (int i = 0; i < 10; ++i) {
-                        int gid = obj->m_groups->at(i);
-                        if (gid > 0) objGroups.push_back(gid);
-                    }
-                    if (objGroups.empty()) continue;
+                std::vector<int> objGroups;
+                for (int i = 0; i < 10; ++i) {
+                    int gid = obj->m_groups->at(i);
+                    if (gid > 0) objGroups.push_back(gid);
+                }
+                if (objGroups.empty()) continue;
 
-                    CCPoint objPos = obj->getPosition();
-                    for (auto* other : CCArrayExt<GameObject*>(m_objects)) {
-                        if (!other || other == obj || other->m_objectID != 1914) continue;
-                        int camTargetGID = getStaticCameraTargetGroup(other);
-                        if (camTargetGID > 0 && std::find(objGroups.begin(), objGroups.end(), camTargetGID) != objGroups.end()) {
-                            CCPoint camPos = other->getPosition();
-                            drawNode->drawSegment(objPos, camPos, 1.2f, traceCol);
-                            drawNode->drawDot(camPos, 3.5f, traceCol);
-                        }
+                CCPoint objPos = obj->getPosition();
+                for (auto* other : CCArrayExt<GameObject*>(m_objects)) {
+                    if (!other || other == obj || other->m_objectID != 1914) continue;
+                    int camTargetGID = getStaticCameraTargetGroup(other);
+                    if (camTargetGID > 0 && std::find(objGroups.begin(), objGroups.end(), camTargetGID) != objGroups.end()) {
+                        CCPoint camPos = other->getPosition();
+                        drawNode->drawSegment(objPos, camPos, 1.2f, traceCol);
+                        drawNode->drawDot(camPos, 3.5f, traceCol);
                     }
                 }
             }
