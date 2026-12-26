@@ -29,31 +29,11 @@ static bool isSpecialGameplayBlock(int id) {
 }
 
 static bool isShaderTrigger(int id) {
-    switch (id) {
-        case 2904: // Shader
-        case 2905: // Shock Wave
-        case 2907: // Shock Line
-        case 2909: // Glitch
-        case 2910: // Chromatic
-        case 2911: // Chromatic Glitch
-        case 2912: // Pixelate
-        case 2913: // Lens Circle
-        case 2914: // Radial Blur
-        case 2915: // Motion Blur
-        case 2916: // Bulge
-        case 2917: // Pinch
-        case 2919: // Gray Scale
-        case 2920: // Sepia
-        case 2921: // Invert Color
-        case 2922: // Hue
-        case 2925: // Edit Color (alt)
-        case 2926: // Split Screen (alt)
-        case 2927: // Edit Color (2.2)
-        case 2928: // Split Screen (2.2)
-            return true;
-        default:
-            return false;
+    // Toda a faixa de Shaders (2904 a 2928), exceto Edit Song (2923) e Edit SFX (2924)
+    if (id >= 2904 && id <= 2928 && id != 2923 && id != 2924) {
+        return true;
     }
+    return false;
 }
 
 static bool isGradientTrigger(int id) {
@@ -73,10 +53,10 @@ static bool isAlwaysDeletedVisualTrigger(int id) {
         // Enter Fade / Enter Effects
         case 22: case 23: case 24: case 25: case 26: case 27: case 28:
         case 56: case 57: case 58: case 59: case 1915: case 1932:
-        case 3020: // Enter Fade (2.2)
+        case 3020:
         // Enter Tint
         case 3010: case 3015:
-        case 3021: // Enter Tint (2.2)
+        case 3021:
         // Shake
         case 1520:
         // BG Effect On / Off
@@ -97,7 +77,7 @@ static bool isGameplayObject(GameObject* obj) {
     // 1. Sempre protege StartPos (31) e blocos D, J, S, H, F
     if (id == 31 || isSpecialGameplayBlock(id)) return true;
 
-    // 2. Triggers visuais sempre sao considerados decoracao (apagados)
+    // 2. Triggers visuais sempre sao considerados decoracao
     if (isAlwaysDeletedVisualTrigger(id)) return false;
 
     // 3. Triggers opcionais conforme configuracao do usuario
@@ -194,6 +174,12 @@ static bool isStructuralNoTouchBlock(GameObject* obj) {
     }
 
     return isKnownSolidOrSlopeID(obj->m_objectID);
+}
+
+static bool isLayoutOrGameplayItem(GameObject* obj, bool preserveNoTouch) {
+    if (!obj) return true;
+    if (preserveNoTouch && isStructuralNoTouchBlock(obj)) return true;
+    return isGameplayObject(obj);
 }
 
 static std::string getTriggerFriendlyName(int id) {
@@ -511,6 +497,8 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         CCMenuItemSpriteExtra* m_filterBtn = nullptr;
         CCMenuItemSpriteExtra* m_triggerInfoBtn = nullptr;
         CCMenuItemSpriteExtra* m_cleanDecoBtn = nullptr;
+        CCMenuItemSpriteExtra* m_selectDecoBtn = nullptr;
+        CCMenuItemSpriteExtra* m_selectLayoutBtn = nullptr;
         bool m_isFilteringSelection = false;
     };
 
@@ -607,6 +595,74 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
     }
 
+    void onSelectAllDeco(CCObject*) {
+        if (!m_editorLayer || !m_editorLayer->m_objects) return;
+
+        bool preserveNoTouch = Mod::get()->getSettingValue<bool>("preserve-notouch");
+        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            learnObjectTypeIfClean(obj);
+        }
+
+        auto decoObjs = CCArray::create();
+        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            if (!obj) continue;
+            if (!isLayoutOrGameplayItem(obj, preserveNoTouch)) {
+                decoObjs->addObject(obj);
+            }
+        }
+
+        if (decoObjs->count() == 0) {
+            Notification::create("Nenhuma decoracao encontrada!", NotificationIcon::Info, 1.0f)->show();
+            return;
+        }
+
+        m_fields->m_isFilteringSelection = true;
+        this->deselectAll();
+        this->selectObjects(decoObjs, true);
+        m_fields->m_isFilteringSelection = false;
+
+        this->updateButtons();
+        Notification::create(
+            "Selecionados " + std::to_string(decoObjs->count()) + " objetos de decoracao!",
+            NotificationIcon::Success,
+            1.0f
+        )->show();
+    }
+
+    void onSelectAllLayout(CCObject*) {
+        if (!m_editorLayer || !m_editorLayer->m_objects) return;
+
+        bool preserveNoTouch = Mod::get()->getSettingValue<bool>("preserve-notouch");
+        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            learnObjectTypeIfClean(obj);
+        }
+
+        auto layoutObjs = CCArray::create();
+        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            if (!obj) continue;
+            if (isLayoutOrGameplayItem(obj, preserveNoTouch)) {
+                layoutObjs->addObject(obj);
+            }
+        }
+
+        if (layoutObjs->count() == 0) {
+            Notification::create("Nenhum objeto de layout encontrado!", NotificationIcon::Info, 1.0f)->show();
+            return;
+        }
+
+        m_fields->m_isFilteringSelection = true;
+        this->deselectAll();
+        this->selectObjects(layoutObjs, true);
+        m_fields->m_isFilteringSelection = false;
+
+        this->updateButtons();
+        Notification::create(
+            "Selecionados " + std::to_string(layoutObjs->count()) + " objetos de layout!",
+            NotificationIcon::Success,
+            1.0f
+        )->show();
+    }
+
     void onCleanDecoConfirm(CCObject*) {
         if (!m_editorLayer || !m_editorLayer->m_objects) return;
 
@@ -619,8 +675,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         int count = 0;
         for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
             if (!obj) continue;
-            if (preserveNoTouch && isStructuralNoTouchBlock(obj)) continue;
-            if (isGameplayObject(obj)) continue;
+            if (isLayoutOrGameplayItem(obj, preserveNoTouch)) continue;
             count++;
         }
 
@@ -643,8 +698,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 auto targets = CCArray::create();
                 for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
                     if (!obj) continue;
-                    if (preserveNoTouch && isStructuralNoTouchBlock(obj)) continue;
-                    if (isGameplayObject(obj)) continue;
+                    if (isLayoutOrGameplayItem(obj, preserveNoTouch)) continue;
                     targets->addObject(obj);
                 }
 
@@ -782,6 +836,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         m_fields->m_filterBtn = filterBtn;
         updateFilterButtonVisual();
 
+        // Botao CLEAN DECO na aba Delete
         if (m_deleteMenu) {
             auto cleanSpr = ButtonSprite::create("CLEAN\nDECO", 24, true, "bigFont.fnt", "GJ_button_06.png", 24.0f, 0.22f);
             cleanSpr->setScale(0.78f);
@@ -811,6 +866,32 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             cleanBtn->setPosition(targetPos);
             m_deleteMenu->addChild(cleanBtn);
             m_fields->m_cleanDecoBtn = cleanBtn;
+        }
+
+        // Botoes SEL DECO e SEL LAYOUT na aba Edit
+        if (m_editButtonBar && m_editButtonBar->m_buttonArray) {
+            auto selDecoSpr = ButtonSprite::create("SEL\nDECO", 24, true, "bigFont.fnt", "GJ_button_05.png", 24.0f, 0.22f);
+            selDecoSpr->setScale(0.78f);
+            auto selDecoBtn = CCMenuItemSpriteExtra::create(
+                selDecoSpr, this, menu_selector(CreatorHelperEditorUI::onSelectAllDeco)
+            );
+            selDecoBtn->setID("select-all-deco-btn"_spr);
+            m_editButtonBar->m_buttonArray->addObject(selDecoBtn);
+            m_fields->m_selectDecoBtn = selDecoBtn;
+
+            auto selLayoutSpr = ButtonSprite::create("SEL\nLAYOUT", 24, true, "bigFont.fnt", "GJ_button_01.png", 24.0f, 0.20f);
+            selLayoutSpr->setScale(0.78f);
+            auto selLayoutBtn = CCMenuItemSpriteExtra::create(
+                selLayoutSpr, this, menu_selector(CreatorHelperEditorUI::onSelectAllLayout)
+            );
+            selLayoutBtn->setID("select-all-layout-btn"_spr);
+            m_editButtonBar->m_buttonArray->addObject(selLayoutBtn);
+            m_fields->m_selectLayoutBtn = selLayoutBtn;
+
+            m_editButtonBar->reloadItems(
+                GameManager::sharedState()->getIntGameVariable("0049"),
+                GameManager::sharedState()->getIntGameVariable("0050")
+            );
         }
 
         return true;
