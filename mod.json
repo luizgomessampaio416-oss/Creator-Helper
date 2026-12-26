@@ -32,9 +32,33 @@
 		},
 		"preserve-notouch": {
 			"name": "Preservar NoTouch ao Limpar",
-			"description": "Mantem os objetos marcados com NoTouch intactos ao apagar a decoracao do level.",
+			"description": "Mantem os blocos solidos marcados com NoTouch intactos ao apagar a decoracao.",
 			"type": "bool",
 			"default": true
+		},
+		"remove-shaders": {
+			"name": "Remover Shaders ao Limpar",
+			"description": "Apaga todos os triggers de Shader (Glitch, Blur, Lens Circle, etc.) ao limpar decoracao.",
+			"type": "bool",
+			"default": true
+		},
+		"remove-gradient": {
+			"name": "Remover Gradient ao Limpar",
+			"description": "Apaga os triggers de Gradient ao limpar decoracao.",
+			"type": "bool",
+			"default": true
+		},
+		"remove-counter": {
+			"name": "Remover Counter Label ao Limpar",
+			"description": "Apaga os textos de Counter Label ao limpar decoracao.",
+			"type": "bool",
+			"default": false
+		},
+		"remove-keyframe": {
+			"name": "Remover Keyframe Point ao Limpar",
+			"description": "Apaga os Keyframe Points ao limpar decoracao (desative se o level usar plataformas animadas).",
+			"type": "bool",
+			"default": false
 		}
 	}
 }
