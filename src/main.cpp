@@ -29,11 +29,10 @@ static bool isSpecialGameplayBlock(int id) {
 }
 
 static bool isShaderTrigger(int id) {
-    // Shaders classicos da 2.2 (2904 a 2928, exceto Edit Song 2923 e Edit SFX 2924)
-    if (id >= 2904 && id <= 2928 && id != 2923 && id != 2924) {
+    // Toda a faixa de Shaders da 2.2 (2904 a 2928, incluindo 2923 Edit Color e 2924 Split Screen)
+    if (id >= 2904 && id <= 2928) {
         return true;
     }
-    // Shaders adicionados na 2.206+ (Edit Color e Split Screen: 3663 a 3666)
     if (id >= 3663 && id <= 3666) {
         return true;
     }
@@ -78,8 +77,8 @@ static bool isGameplayObject(GameObject* obj) {
 
     int id = obj->m_objectID;
 
-    // 1. Sempre protege StartPos (31) e blocos D, J, S, H, F
-    if (id == 31 || isSpecialGameplayBlock(id)) return true;
+    // 1. Sempre protege StartPos (31), blocos D, J, S, H, F e os Pads especiais 2069 / 3645
+    if (id == 31 || id == 2069 || id == 3645 || isSpecialGameplayBlock(id)) return true;
 
     // 2. Triggers visuais sempre sao considerados decoracao
     if (isAlwaysDeletedVisualTrigger(id)) return false;
@@ -98,7 +97,10 @@ static bool isGameplayObject(GameObject* obj) {
         return !Mod::get()->getSettingValue<bool>("remove-keyframe");
     }
 
-    // 4. Demais objetos nativos de gameplay e triggers essenciais
+    // 4. Protege Type 40 (Jump/Gravity/Teleport Pads especiais da 2.2)
+    if (static_cast<int>(obj->m_objectType) == 40) return true;
+
+    // 5. Demais objetos nativos de gameplay e triggers essenciais
     switch (obj->m_objectType) {
         case GameObjectType::Solid:
         case GameObjectType::Hazard:
@@ -164,7 +166,7 @@ static bool isKnownSolidOrSlopeID(int id) {
         (id >= 641 && id <= 659) || (id >= 675 && id <= 680) || (id >= 717 && id <= 736) ||
         (id >= 904 && id <= 914) || (id >= 1190 && id <= 1226) || (id >= 1330 && id <= 1345) ||
         (id >= 1619 && id <= 1650) || (id >= 1715 && id <= 1731) || (id >= 1964 && id <= 2011) ||
-        (id >= 3034 && id <= 3599)) {
+        (id >= 3034 && id <= 3599) || id == 2069 || id == 3645) {
         return true;
     }
     return false;
@@ -245,8 +247,8 @@ static std::string getTriggerFriendlyName(int id) {
         case 2920: return "Sepia";
         case 2921: return "Invert Color";
         case 2922: return "Hue";
-        case 2923: return "Edit Song";
-        case 2924: return "Edit SFX";
+        case 2923: return "Edit Color";
+        case 2924: return "Split Screen";
         case 2999: return "Setup MG";
         case 3006: return "Area Move";
         case 3007: return "Area Rotate";
@@ -291,8 +293,6 @@ static std::string getTriggerFriendlyName(int id) {
         case 3660: return "Player Control";
         case 3661: return "Link Visible";
         case 3662: return "Gradient";
-        case 3663: return "Edit Color";
-        case 3664: return "Split Screen";
         default:   return "Trigger ID " + std::to_string(id);
     }
 }
@@ -421,20 +421,6 @@ protected:
         m_mainLayer->addChild(summaryLbl);
 
         std::vector<std::string> lines;
-
-        // Mostra o ID exato do objeto atualmente selecionado no editor
-        if (auto ui = EditorUI::get()) {
-            if (auto sel = ui->getSelectedObjects()) {
-                if (sel->count() == 1) {
-                    if (auto firstObj = typeinfo_cast<GameObject*>(sel->objectAtIndex(0))) {
-                        lines.push_back("[Objeto Selecionado]");
-                        lines.push_back("ID: " + std::to_string(firstObj->m_objectID) +
-                                        "  |  Type: " + std::to_string(static_cast<int>(firstObj->m_objectType)));
-                        lines.push_back("------------------------------");
-                    }
-                }
-            }
-        }
 
         if (allLevelGroupCounts.empty()) {
             lines.push_back("Nenhum Group ID usado no level.");
@@ -680,62 +666,57 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         )->show();
     }
 
-    void injectSelectButtonsInDropdown(CCNode* container) {
-        if (!container) return;
-        if (container->getChildByIDRecursive("select-all-deco-dropdown-btn"_spr)) return;
+    void injectSelectButtonsInDropdown(CCNode* root) {
+        if (!root) return;
+        if (root->getChildByIDRecursive("select-all-deco-dropdown-btn"_spr)) return;
 
-        // Procura o botao nativo SELECT ALL no menu suspenso da chave inglesa
-        CCMenuItemSpriteExtra* selectAllBtn = nullptr;
-        if (auto node = container->getChildByIDRecursive("select-all-btn")) {
-            selectAllBtn = typeinfo_cast<CCMenuItemSpriteExtra*>(node);
-        }
-        if (!selectAllBtn) return;
+        // Procura o menu suspenso da chave inglesa pelo botao uncheck-portals-btn ou select-all-btn na CCScene inteira
+        CCNode* anchorNode = root->getChildByIDRecursive("uncheck-portals-btn");
+        if (!anchorNode) anchorNode = root->getChildByIDRecursive("select-all-btn");
+        if (!anchorNode) anchorNode = root->getChildByIDRecursive("reset-unused-btn");
+        if (!anchorNode) return;
 
-        auto menu = typeinfo_cast<CCMenu*>(selectAllBtn->getParent());
+        auto menu = typeinfo_cast<CCMenu*>(anchorNode->getParent());
         if (!menu) return;
 
-        // Evita mexer se for outro menu que nao o suspenso vertical (verifica se ha botoes empilhados no mesmo X)
-        std::vector<CCMenuItemSpriteExtra*> items;
+        // Encontra o menor Y e a largura padrao dos botoes da lista
+        float minY = 9999.0f;
+        float btnX = anchorNode->getPositionX();
+        float refW = 140.0f;
+        float refH = 26.0f;
+
+        std::vector<CCMenuItem*> verticalItems;
         for (auto* child : CCArrayExt<CCNode*>(menu->getChildren())) {
-            if (auto item = typeinfo_cast<CCMenuItemSpriteExtra*>(child)) {
-                if (std::abs(item->getPositionX() - selectAllBtn->getPositionX()) < 5.0f) {
-                    items.push_back(item);
+            if (auto item = typeinfo_cast<CCMenuItem*>(child)) {
+                if (std::abs(item->getPositionX() - btnX) < 8.0f) {
+                    verticalItems.push_back(item);
+                    if (item->getPositionY() < minY) minY = item->getPositionY();
+                    if (item->getContentSize().width > 50.0f) {
+                        refW = item->getContentSize().width;
+                        refH = item->getContentSize().height;
+                    }
                 }
             }
         }
-        if (items.size() < 4) return;
+        if (verticalItems.size() < 3) return;
 
-        std::sort(items.begin(), items.end(), [](auto* a, auto* b) {
+        std::sort(verticalItems.begin(), verticalItems.end(), [](auto* a, auto* b) {
             return a->getPositionY() > b->getPositionY();
         });
 
-        float stepY = std::abs(items[0]->getPositionY() - items[1]->getPositionY());
-        if (stepY < 10.0f) stepY = 25.0f;
-
-        float selAllY = selectAllBtn->getPositionY();
-        float btnX = selectAllBtn->getPositionX();
-
-        // Empurra todos os itens abaixo do SELECT ALL para abrir espaco para 2 novos botoes
-        for (auto* item : items) {
-            if (item->getPositionY() < selAllY - 1.0f) {
-                item->setPositionY(item->getPositionY() - stepY * 2.0f);
-            }
-        }
-
-        // Aumenta o fundo escuro do dropdown para caber os 2 botoes novos
-        if (auto parent = menu->getParent()) {
-            for (auto* child : CCArrayExt<CCNode*>(parent->getChildren())) {
-                if (auto bg = typeinfo_cast<CCScale9Sprite*>(child)) {
-                    auto sz = bg->getContentSize();
-                    bg->setContentSize({sz.width, sz.height + stepY * 2.0f});
-                    bg->setPositionY(bg->getPositionY() - stepY);
-                }
-            }
-        }
+        float stepY = std::abs(verticalItems[0]->getPositionY() - verticalItems[1]->getPositionY());
+        if (stepY < 10.0f) stepY = 27.0f;
 
         auto makeDropdownBtn = [&](const char* text, const char* id, SEL_MenuHandler selector, float posY) {
-            auto spr = ButtonSprite::create(text, 115, true, "bigFont.fnt", "GJ_button_04.png", 22.0f, 0.34f);
-            spr->setScale(0.75f);
+            auto spr = ButtonSprite::create(text, 130, true, "bigFont.fnt", "GJ_button_04.png", 25.0f, 0.36f);
+            float scaleX = refW / spr->getContentSize().width;
+            float scaleY = refH / spr->getContentSize().height;
+            float finalScale = std::min(scaleX, scaleY);
+            if (finalScale > 0.3f && finalScale < 1.2f) {
+                spr->setScale(finalScale);
+            } else {
+                spr->setScale(0.75f);
+            }
             auto btn = CCMenuItemSpriteExtra::create(spr, this, selector);
             btn->setID(id);
             btn->setPosition({btnX, posY});
@@ -746,15 +727,49 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             "SELECT ALL DECO",
             "select-all-deco-dropdown-btn"_spr,
             menu_selector(CreatorHelperEditorUI::onSelectAllDeco),
-            selAllY - stepY
+            minY - stepY
         );
 
         makeDropdownBtn(
             "SELECT ALL LAYOUT",
             "select-all-layout-dropdown-btn"_spr,
             menu_selector(CreatorHelperEditorUI::onSelectAllLayout),
-            selAllY - stepY * 2.0f
+            minY - stepY * 2.0f
         );
+
+        // Se o menu usar layout automatico do Geode, atualiza o layout e ajusta o ScrollLayer
+        if (menu->getLayout()) {
+            menu->updateLayout();
+        }
+
+        // Ajusta o fundo ou ScrollLayer pai para caber os 2 botoes novos
+        CCNode* p = menu->getParent();
+        for (int depth = 0; depth < 4 && p; ++depth) {
+            if (auto scroll = typeinfo_cast<ScrollLayer*>(p)) {
+                auto cSize = scroll->m_contentLayer->getContentSize();
+                scroll->m_contentLayer->setContentSize({cSize.width, cSize.height + stepY * 2.0f});
+                for (auto* child : CCArrayExt<CCNode*>(scroll->m_contentLayer->getChildren())) {
+                    child->setPositionY(child->getPositionY() + stepY * 2.0f);
+                }
+                break;
+            }
+            if (auto bg = typeinfo_cast<CCScale9Sprite*>(p)) {
+                auto sz = bg->getContentSize();
+                bg->setContentSize({sz.width, sz.height + stepY * 2.0f});
+                bg->setPositionY(bg->getPositionY() - stepY);
+                break;
+            }
+            for (auto* sibling : CCArrayExt<CCNode*>(p->getChildren())) {
+                if (auto bg = typeinfo_cast<CCScale9Sprite*>(sibling)) {
+                    auto sz = bg->getContentSize();
+                    bg->setContentSize({sz.width, sz.height + stepY * 2.0f});
+                    bg->setPositionY(bg->getPositionY() - stepY);
+                    depth = 99;
+                    break;
+                }
+            }
+            p = p->getParent();
+        }
     }
 
     void onCleanDecoConfirm(CCObject*) {
@@ -930,7 +945,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         m_fields->m_filterBtn = filterBtn;
         updateFilterButtonVisual();
 
-        // Botao CLEAN DECO na aba Delete
         if (m_deleteMenu) {
             auto cleanSpr = ButtonSprite::create("CLEAN\nDECO", 24, true, "bigFont.fnt", "GJ_button_06.png", 24.0f, 0.22f);
             cleanSpr->setScale(0.78f);
@@ -961,9 +975,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             m_deleteMenu->addChild(cleanBtn);
             m_fields->m_cleanDecoBtn = cleanBtn;
         }
-
-        // Tenta injetar no dropdown da chave inglesa se ja existir no init
-        this->injectSelectButtonsInDropdown(this);
 
         return true;
     }
@@ -1050,8 +1061,10 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
 
         syncIndividualTracesIfOpen();
 
-        if (auto ui = static_cast<CreatorHelperEditorUI*>(m_editorUI)) {
-            ui->injectSelectButtonsInDropdown(ui);
+        if (auto scene = CCDirector::sharedDirector()->getRunningScene()) {
+            if (auto ui = static_cast<CreatorHelperEditorUI*>(m_editorUI)) {
+                ui->injectSelectButtonsInDropdown(scene);
+            }
         }
 
         bool isTesting = (m_playbackMode != PlaybackMode::Not);
