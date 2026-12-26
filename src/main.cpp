@@ -29,6 +29,9 @@ static bool isSpecialGameplayBlock(int id) {
 }
 
 static bool isMonsterHazardID(int id) {
+    // Libera os contornos decorativos (1588 e 1590) para serem apagados como Deco
+    if (id == 1588 || id == 1590) return false;
+
     if (id == 918 || id == 1327 || id == 1328 ||
         id == 1584 || (id >= 1586 && id <= 1594) ||
         (id >= 1732 && id <= 1736) || (id >= 1889 && id <= 1892) ||
