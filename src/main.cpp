@@ -422,6 +422,20 @@ protected:
 
         std::vector<std::string> lines;
 
+        // Mostra o ID exato do objeto atualmente selecionado no editor
+        if (auto ui = EditorUI::get()) {
+            if (auto sel = ui->getSelectedObjects()) {
+                if (sel->count() == 1) {
+                    if (auto firstObj = typeinfo_cast<GameObject*>(sel->objectAtIndex(0))) {
+                        lines.push_back("[Objeto Selecionado]");
+                        lines.push_back("ID: " + std::to_string(firstObj->m_objectID) +
+                                        "  |  Type: " + std::to_string(static_cast<int>(firstObj->m_objectType)));
+                        lines.push_back("------------------------------");
+                    }
+                }
+            }
+        }
+
         if (allLevelGroupCounts.empty()) {
             lines.push_back("Nenhum Group ID usado no level.");
         } else {
@@ -502,8 +516,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         CCMenuItemSpriteExtra* m_filterBtn = nullptr;
         CCMenuItemSpriteExtra* m_triggerInfoBtn = nullptr;
         CCMenuItemSpriteExtra* m_cleanDecoBtn = nullptr;
-        CCMenuItemSpriteExtra* m_selectDecoBtn = nullptr;
-        CCMenuItemSpriteExtra* m_selectLayoutBtn = nullptr;
         bool m_isFilteringSelection = false;
     };
 
@@ -666,6 +678,83 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             NotificationIcon::Success,
             1.0f
         )->show();
+    }
+
+    void injectSelectButtonsInDropdown(CCNode* container) {
+        if (!container) return;
+        if (container->getChildByIDRecursive("select-all-deco-dropdown-btn"_spr)) return;
+
+        // Procura o botao nativo SELECT ALL no menu suspenso da chave inglesa
+        CCMenuItemSpriteExtra* selectAllBtn = nullptr;
+        if (auto node = container->getChildByIDRecursive("select-all-btn")) {
+            selectAllBtn = typeinfo_cast<CCMenuItemSpriteExtra*>(node);
+        }
+        if (!selectAllBtn) return;
+
+        auto menu = typeinfo_cast<CCMenu*>(selectAllBtn->getParent());
+        if (!menu) return;
+
+        // Evita mexer se for outro menu que nao o suspenso vertical (verifica se ha botoes empilhados no mesmo X)
+        std::vector<CCMenuItemSpriteExtra*> items;
+        for (auto* child : CCArrayExt<CCNode*>(menu->getChildren())) {
+            if (auto item = typeinfo_cast<CCMenuItemSpriteExtra*>(child)) {
+                if (std::abs(item->getPositionX() - selectAllBtn->getPositionX()) < 5.0f) {
+                    items.push_back(item);
+                }
+            }
+        }
+        if (items.size() < 4) return;
+
+        std::sort(items.begin(), items.end(), [](auto* a, auto* b) {
+            return a->getPositionY() > b->getPositionY();
+        });
+
+        float stepY = std::abs(items[0]->getPositionY() - items[1]->getPositionY());
+        if (stepY < 10.0f) stepY = 25.0f;
+
+        float selAllY = selectAllBtn->getPositionY();
+        float btnX = selectAllBtn->getPositionX();
+
+        // Empurra todos os itens abaixo do SELECT ALL para abrir espaco para 2 novos botoes
+        for (auto* item : items) {
+            if (item->getPositionY() < selAllY - 1.0f) {
+                item->setPositionY(item->getPositionY() - stepY * 2.0f);
+            }
+        }
+
+        // Aumenta o fundo escuro do dropdown para caber os 2 botoes novos
+        if (auto parent = menu->getParent()) {
+            for (auto* child : CCArrayExt<CCNode*>(parent->getChildren())) {
+                if (auto bg = typeinfo_cast<CCScale9Sprite*>(child)) {
+                    auto sz = bg->getContentSize();
+                    bg->setContentSize({sz.width, sz.height + stepY * 2.0f});
+                    bg->setPositionY(bg->getPositionY() - stepY);
+                }
+            }
+        }
+
+        auto makeDropdownBtn = [&](const char* text, const char* id, SEL_MenuHandler selector, float posY) {
+            auto spr = ButtonSprite::create(text, 115, true, "bigFont.fnt", "GJ_button_04.png", 22.0f, 0.34f);
+            spr->setScale(0.75f);
+            auto btn = CCMenuItemSpriteExtra::create(spr, this, selector);
+            btn->setID(id);
+            btn->setPosition({btnX, posY});
+            menu->addChild(btn);
+        };
+
+        makeDropdownBtn(
+            "SELECT ALL DECO",
+            "select-all-deco-dropdown-btn"_spr,
+            menu_selector(CreatorHelperEditorUI::onSelectAllDeco),
+            selAllY - stepY
+        );
+
+        makeDropdownBtn(
+            "SELECT ALL LAYOUT",
+            "select-all-layout-dropdown-btn"_spr,
+            menu_selector(CreatorHelperEditorUI::onSelectAllLayout),
+            selAllY - stepY * 2.0f
+        );
     }
 
     void onCleanDecoConfirm(CCObject*) {
@@ -873,50 +962,8 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             m_fields->m_cleanDecoBtn = cleanBtn;
         }
 
-        // Botoes SEL DECO e SEL LAYOUT dentro do menu real da aba Edit
-        CCMenu* targetEditMenu = nullptr;
-        if (auto moveUpBtn = this->getChildByIDRecursive("move-up-btn")) {
-            targetEditMenu = typeinfo_cast<CCMenu*>(moveUpBtn->getParent());
-        }
-
-        if (targetEditMenu) {
-            auto selDecoSpr = ButtonSprite::create("SEL\nDECO", 24, true, "bigFont.fnt", "GJ_button_05.png", 24.0f, 0.22f);
-            selDecoSpr->setScale(0.78f);
-            auto selDecoBtn = CCMenuItemSpriteExtra::create(
-                selDecoSpr, this, menu_selector(CreatorHelperEditorUI::onSelectAllDeco)
-            );
-            selDecoBtn->setID("select-all-deco-btn"_spr);
-
-            auto selLayoutSpr = ButtonSprite::create("SEL\nLAYOUT", 24, true, "bigFont.fnt", "GJ_button_01.png", 24.0f, 0.20f);
-            selLayoutSpr->setScale(0.78f);
-            auto selLayoutBtn = CCMenuItemSpriteExtra::create(
-                selLayoutSpr, this, menu_selector(CreatorHelperEditorUI::onSelectAllLayout)
-            );
-            selLayoutBtn->setID("select-all-layout-btn"_spr);
-
-            float maxX = -9999.0f;
-            float topY = -36.0f;
-            float botY = -66.0f;
-            for (auto* child : CCArrayExt<CCNode*>(targetEditMenu->getChildren())) {
-                if (!child) continue;
-                if (child->getPositionX() > maxX) maxX = child->getPositionX();
-            }
-            if (auto moveUp = targetEditMenu->getChildByID("move-up-btn")) {
-                topY = moveUp->getPositionY();
-            }
-            if (auto moveDown = targetEditMenu->getChildByID("move-down-btn")) {
-                botY = moveDown->getPositionY();
-            }
-
-            float posX = (maxX > -9000.0f) ? (maxX + 36.0f) : 165.0f;
-            selDecoBtn->setPosition({posX, topY});
-            selLayoutBtn->setPosition({posX, botY});
-
-            targetEditMenu->addChild(selDecoBtn);
-            targetEditMenu->addChild(selLayoutBtn);
-            m_fields->m_selectDecoBtn = selDecoBtn;
-            m_fields->m_selectLayoutBtn = selLayoutBtn;
-        }
+        // Tenta injetar no dropdown da chave inglesa se ja existir no init
+        this->injectSelectButtonsInDropdown(this);
 
         return true;
     }
@@ -1002,6 +1049,10 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         LevelEditorLayer::updateVisibility(dt);
 
         syncIndividualTracesIfOpen();
+
+        if (auto ui = static_cast<CreatorHelperEditorUI*>(m_editorUI)) {
+            ui->injectSelectButtonsInDropdown(ui);
+        }
 
         bool isTesting = (m_playbackMode != PlaybackMode::Not);
 
