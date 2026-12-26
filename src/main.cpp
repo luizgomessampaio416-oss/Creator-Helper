@@ -28,6 +28,16 @@ static bool isSpecialGameplayBlock(int id) {
     return id == 1755 || id == 1813 || id == 1829 || id == 1859 || id == 2866;
 }
 
+static bool isMonsterHazardID(int id) {
+    // Monstros animados que matam (boca grande, monstrinhos, peixe, serra monstro 2.2)
+    if (id == 1584 || (id >= 1586 && id <= 1594) ||
+        (id >= 1732 && id <= 1736) || (id >= 1889 && id <= 1892) ||
+        (id >= 2012 && id <= 2014) || (id >= 3646 && id <= 3659)) {
+        return true;
+    }
+    return false;
+}
+
 static bool isShaderTrigger(int id) {
     if (id >= 2904 && id <= 2928) {
         return true;
@@ -67,7 +77,6 @@ static bool isAlwaysDeletedVisualTrigger(int id) {
 }
 
 static bool isCollectibleOrPixelItemID(int id) {
-    // Moeda cinza (1329), chave (1275) e toda a aba pixelada ate o icone de Save (4539)
     if (id == 1329 || id == 1275 || (id >= 3667 && id <= 4539)) {
         return true;
     }
@@ -79,10 +88,15 @@ static bool isGameplayObject(GameObject* obj) {
 
     int id = obj->m_objectID;
 
-    if (id == 31 || id == 2069 || id == 3645 || isSpecialGameplayBlock(id)) return true;
+    // 1. Sempre protege StartPos (31), letras D/J/S/H/F, Pads especiais (2069/3645) e monstros que matam
+    if (id == 31 || id == 2069 || id == 3645 || isSpecialGameplayBlock(id) || isMonsterHazardID(id)) {
+        return true;
+    }
 
+    // 2. Triggers visuais sempre sao considerados Deco
     if (isAlwaysDeletedVisualTrigger(id)) return false;
 
+    // 3. Triggers opcionais conforme configuracao do usuario
     if (isShaderTrigger(id)) {
         return !Mod::get()->getSettingValue<bool>("remove-shaders");
     }
@@ -96,8 +110,10 @@ static bool isGameplayObject(GameObject* obj) {
         return !Mod::get()->getSettingValue<bool>("remove-keyframe");
     }
 
+    // 4. Protege Type 40 (Jump/Gravity/Teleport Pads especiais da 2.2)
     if (static_cast<int>(obj->m_objectType) == 40) return true;
 
+    // 5. Demais objetos nativos de gameplay e triggers essenciais
     switch (obj->m_objectType) {
         case GameObjectType::Solid:
         case GameObjectType::Hazard:
@@ -163,7 +179,8 @@ static bool isKnownSolidOrSlopeID(int id) {
         (id >= 641 && id <= 659) || (id >= 675 && id <= 680) || (id >= 717 && id <= 736) ||
         (id >= 904 && id <= 914) || (id >= 1190 && id <= 1226) || (id >= 1330 && id <= 1345) ||
         (id >= 1619 && id <= 1650) || (id >= 1715 && id <= 1731) || (id >= 1964 && id <= 2011) ||
-        (id >= 3034 && id <= 3599) || isCollectibleOrPixelItemID(id) || id == 2069 || id == 3645) {
+        (id >= 3034 && id <= 3599) || isCollectibleOrPixelItemID(id) || isMonsterHazardID(id) ||
+        id == 2069 || id == 3645) {
         return true;
     }
     return false;
@@ -444,6 +461,19 @@ protected:
 
         std::vector<std::string> lines;
 
+        if (auto ui = EditorUI::get()) {
+            if (auto sel = ui->getSelectedObjects()) {
+                if (sel->count() >= 1) {
+                    if (auto firstObj = typeinfo_cast<GameObject*>(sel->objectAtIndex(0))) {
+                        lines.push_back("[Objeto Selecionado]");
+                        lines.push_back("ID: " + std::to_string(firstObj->m_objectID) +
+                                        "  |  Type: " + std::to_string(static_cast<int>(firstObj->m_objectType)));
+                        lines.push_back("------------------------------");
+                    }
+                }
+            }
+        }
+
         if (allLevelGroupCounts.empty()) {
             lines.push_back("Nenhum Group ID usado no level.");
         } else {
@@ -692,7 +722,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         if (!root) return;
         if (root->getChildByIDRecursive("select-all-deco-dropdown-btn"_spr)) return;
 
-        // Procura exatamente o botao "SELECT ALL" para inserir logo abaixo dele (sem precisar rolar ate o fim!)
         CCMenuItem* selectAllItem = findMenuItemExactUpper(root, "SELECT ALL");
         if (!selectAllItem) return;
 
@@ -701,7 +730,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         float btnX = selectAllItem->getPositionX();
         float selAllY = selectAllItem->getPositionY();
-        float refW = selectAllItem->getContentSize().width;
         float refH = selectAllItem->getContentSize().height;
 
         std::vector<CCMenuItem*> verticalItems;
@@ -721,21 +749,19 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         float stepY = std::abs(verticalItems[0]->getPositionY() - verticalItems[1]->getPositionY());
         if (stepY < 10.0f) stepY = 27.0f;
 
-        // Empurra os botoes abaixo do SELECT ALL para abrir espaco exatamente abaixo dele
         for (auto* item : verticalItems) {
             if (item->getPositionY() < selAllY - 1.0f) {
                 item->setPositionY(item->getPositionY() - stepY * 2.0f);
             }
         }
 
+        // Cria o botao no exato tamanho/altura dos botoes nativos do menu
         auto makeDropdownBtn = [&](const char* text, const char* id, SEL_MenuHandler selector, float posY) {
-            auto spr = ButtonSprite::create(text, 170, true, "bigFont.fnt", "GJ_button_04.png", 30.0f, 0.44f);
-            if (refW > 20.0f && refH > 10.0f) {
-                float sx = refW / spr->getContentSize().width;
-                float sy = refH / spr->getContentSize().height;
-                spr->setScale(std::min(sx, sy));
+            auto spr = ButtonSprite::create(text, 165, true, "bigFont.fnt", "GJ_button_04.png", 28.0f, 0.42f);
+            if (refH > 10.0f) {
+                spr->setScale(refH / spr->getContentSize().height);
             } else {
-                spr->setScale(0.75f);
+                spr->setScale(0.85f);
             }
             auto btn = CCMenuItemSpriteExtra::create(spr, this, selector);
             btn->setID(id);
@@ -757,7 +783,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             selAllY - stepY * 2.0f
         );
 
-        // Atualiza a altura do ScrollLayer mantendo o topo alinhado para nao voltar
         CCNode* p = menu->getParent();
         for (int depth = 0; depth < 6 && p; ++depth) {
             if (auto scroll = typeinfo_cast<ScrollLayer*>(p)) {
