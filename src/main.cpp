@@ -86,7 +86,6 @@ static void learnObjectTypeIfClean(GameObject* obj) {
 }
 
 static bool isKnownSolidOrSlopeID(int id) {
-    // Blocos solidos basicos, tijolos, grade, plataformas e rampas mais usados em gameplay
     if ((id >= 1 && id <= 7) || (id >= 82 && id <= 84) || id == 40 || id == 41 || id == 42 ||
         (id >= 62 && id <= 68) || (id >= 69 && id <= 78) || (id >= 90 && id <= 98) ||
         (id >= 155 && id <= 159) || (id >= 180 && id <= 188) || (id >= 191 && id <= 199) ||
@@ -102,13 +101,11 @@ static bool isKnownSolidOrSlopeID(int id) {
 static bool isStructuralNoTouchBlock(GameObject* obj) {
     if (!obj || !obj->m_isNoTouch) return false;
 
-    // 1. Se o level tem qualquer exemplar sem NoTouch desse mesmo ID, usa o resultado real
     auto it = s_knownGameplayIDs.find(obj->m_objectID);
     if (it != s_knownGameplayIDs.end()) {
         return it->second;
     }
 
-    // 2. Verifica a lista de IDs estruturais sem criar objetos fantasmas na memoria
     return isKnownSolidOrSlopeID(obj->m_objectID);
 }
 
@@ -552,23 +549,35 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 if (!btn2) return;
                 if (!m_editorLayer || !m_editorLayer->m_objects) return;
 
-                this->deselectAll();
-
-                std::vector<GameObject*> targets;
+                auto targets = CCArray::create();
                 for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
                     if (!obj) continue;
                     if (preserveNoTouch && isStructuralNoTouchBlock(obj)) continue;
                     if (isGameplayObject(obj)) continue;
-                    targets.push_back(obj);
+                    targets->addObject(obj);
                 }
 
-                for (auto* obj : targets) {
-                    this->deleteObject(obj, true);
+                unsigned int totalRemoved = targets->count();
+                if (totalRemoved == 0) return;
+
+                // Usa o botao nativo da lixeira do editor para deletar tudo em 1 unica operacao
+                m_fields->m_isFilteringSelection = true;
+                this->deselectAll();
+                this->selectObjects(targets, true);
+                this->onDelete(nullptr);
+                m_fields->m_isFilteringSelection = false;
+
+                // Libera a memoria de Undo para nao crashar ao abrir o menu de Pause/Salvar
+                if (m_editorLayer->m_undoObjects) {
+                    m_editorLayer->m_undoObjects->removeAllObjects();
+                }
+                if (m_editorLayer->m_redoObjects) {
+                    m_editorLayer->m_redoObjects->removeAllObjects();
                 }
 
                 this->updateButtons();
                 Notification::create(
-                    "Apagados " + std::to_string(targets.size()) + " objetos!",
+                    "Apagados " + std::to_string(totalRemoved) + " objetos!",
                     NotificationIcon::Success,
                     1.2f
                 )->show();
