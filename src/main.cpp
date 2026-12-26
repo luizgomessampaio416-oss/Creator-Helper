@@ -29,8 +29,9 @@ static bool isSpecialGameplayBlock(int id) {
 }
 
 static bool isMonsterHazardID(int id) {
-    // Monstros animados que matam (boca grande, monstrinhos, peixe, serra monstro 2.2)
-    if (id == 1584 || (id >= 1586 && id <= 1594) ||
+    // Monstros animados que matam (incluindo 918, 1327, 1328 e monstros da 2.1/2.2)
+    if (id == 918 || id == 1327 || id == 1328 ||
+        id == 1584 || (id >= 1586 && id <= 1594) ||
         (id >= 1732 && id <= 1736) || (id >= 1889 && id <= 1892) ||
         (id >= 2012 && id <= 2014) || (id >= 3646 && id <= 3659)) {
         return true;
@@ -110,8 +111,9 @@ static bool isGameplayObject(GameObject* obj) {
         return !Mod::get()->getSettingValue<bool>("remove-keyframe");
     }
 
-    // 4. Protege Type 40 (Jump/Gravity/Teleport Pads especiais da 2.2)
-    if (static_cast<int>(obj->m_objectType) == 40) return true;
+    // 4. Protege Type 40 (Pads especiais da 2.2) e Type 47 (AnimatedHazard / monstros que matam)
+    int objType = static_cast<int>(obj->m_objectType);
+    if (objType == 40 || objType == 47) return true;
 
     // 5. Demais objetos nativos de gameplay e triggers essenciais
     switch (obj->m_objectType) {
@@ -461,19 +463,6 @@ protected:
 
         std::vector<std::string> lines;
 
-        if (auto ui = EditorUI::get()) {
-            if (auto sel = ui->getSelectedObjects()) {
-                if (sel->count() >= 1) {
-                    if (auto firstObj = typeinfo_cast<GameObject*>(sel->objectAtIndex(0))) {
-                        lines.push_back("[Objeto Selecionado]");
-                        lines.push_back("ID: " + std::to_string(firstObj->m_objectID) +
-                                        "  |  Type: " + std::to_string(static_cast<int>(firstObj->m_objectType)));
-                        lines.push_back("------------------------------");
-                    }
-                }
-            }
-        }
-
         if (allLevelGroupCounts.empty()) {
             lines.push_back("Nenhum Group ID usado no level.");
         } else {
@@ -730,7 +719,17 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         float btnX = selectAllItem->getPositionX();
         float selAllY = selectAllItem->getPositionY();
-        float refH = selectAllItem->getContentSize().height;
+
+        float nativeScale = 1.0f;
+        float nativeW = 180.0f;
+        float nativeH = 30.0f;
+        if (auto itemExtra = typeinfo_cast<CCMenuItemSpriteExtra*>(selectAllItem)) {
+            if (auto norm = itemExtra->getNormalImage()) {
+                nativeScale = norm->getScale();
+                nativeW = norm->getContentSize().width;
+                nativeH = norm->getContentSize().height;
+            }
+        }
 
         std::vector<CCMenuItem*> verticalItems;
         for (auto* child : CCArrayExt<CCNode*>(menu->getChildren())) {
@@ -755,14 +754,12 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             }
         }
 
-        // Cria o botao no exato tamanho/altura dos botoes nativos do menu
+        // Copia exatamente a largura, altura e escala do botao nativo SELECT ALL
         auto makeDropdownBtn = [&](const char* text, const char* id, SEL_MenuHandler selector, float posY) {
-            auto spr = ButtonSprite::create(text, 165, true, "bigFont.fnt", "GJ_button_04.png", 28.0f, 0.42f);
-            if (refH > 10.0f) {
-                spr->setScale(refH / spr->getContentSize().height);
-            } else {
-                spr->setScale(0.85f);
-            }
+            int btnWidth = std::max(140, static_cast<int>(nativeW - 20.0f));
+            float btnHeight = (nativeH > 10.0f) ? nativeH : 30.0f;
+            auto spr = ButtonSprite::create(text, btnWidth, true, "bigFont.fnt", "GJ_button_04.png", btnHeight, 0.50f);
+            spr->setScale(nativeScale);
             auto btn = CCMenuItemSpriteExtra::create(spr, this, selector);
             btn->setID(id);
             btn->setPosition({btnX, posY});
