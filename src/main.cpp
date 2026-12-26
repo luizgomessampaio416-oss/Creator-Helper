@@ -82,26 +82,34 @@ static bool isGameplayObject(GameObject* obj) {
 
 static void learnObjectTypeIfClean(GameObject* obj) {
     if (!obj || obj->m_isNoTouch) return;
-    if (s_knownGameplayIDs.find(obj->m_objectID) == s_knownGameplayIDs.end()) {
-        s_knownGameplayIDs[obj->m_objectID] = isGameplayObject(obj);
+    s_knownGameplayIDs[obj->m_objectID] = isGameplayObject(obj);
+}
+
+static bool isKnownSolidOrSlopeID(int id) {
+    // Blocos solidos basicos, tijolos, grade, plataformas e rampas mais usados em gameplay
+    if ((id >= 1 && id <= 7) || (id >= 82 && id <= 84) || id == 40 || id == 41 || id == 42 ||
+        (id >= 62 && id <= 68) || (id >= 69 && id <= 78) || (id >= 90 && id <= 98) ||
+        (id >= 155 && id <= 159) || (id >= 180 && id <= 188) || (id >= 191 && id <= 199) ||
+        (id >= 247 && id <= 254) || (id >= 280 && id <= 285) || (id >= 467 && id <= 472) ||
+        (id >= 641 && id <= 659) || (id >= 675 && id <= 680) || (id >= 717 && id <= 736) ||
+        (id >= 904 && id <= 914) || (id >= 1190 && id <= 1226) || (id >= 1330 && id <= 1345) ||
+        (id >= 1619 && id <= 1650) || (id >= 1715 && id <= 1731) || (id >= 1964 && id <= 2011)) {
+        return true;
     }
+    return false;
 }
 
 static bool isStructuralNoTouchBlock(GameObject* obj) {
     if (!obj || !obj->m_isNoTouch) return false;
 
+    // 1. Se o level tem qualquer exemplar sem NoTouch desse mesmo ID, usa o resultado real
     auto it = s_knownGameplayIDs.find(obj->m_objectID);
     if (it != s_knownGameplayIDs.end()) {
         return it->second;
     }
 
-    bool result = false;
-    if (auto sample = GameObject::createWithKey(obj->m_objectID)) {
-        sample->customSetup();
-        result = isGameplayObject(sample);
-    }
-    s_knownGameplayIDs[obj->m_objectID] = result;
-    return result;
+    // 2. Verifica a lista de IDs estruturais sem criar objetos fantasmas na memoria
+    return isKnownSolidOrSlopeID(obj->m_objectID);
 }
 
 static std::string getTriggerFriendlyName(int id) {
@@ -516,7 +524,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         bool preserveNoTouch = Mod::get()->getSettingValue<bool>("preserve-notouch");
 
-        // Primeiro aprende os IDs de objetos sem NoTouch presentes no level
         for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
             learnObjectTypeIfClean(obj);
         }
@@ -556,7 +563,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 }
 
                 for (auto* obj : targets) {
-                    m_editorLayer->removeObject(obj, true);
+                    this->deleteObject(obj, true);
                 }
 
                 this->updateButtons();
