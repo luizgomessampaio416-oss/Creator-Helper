@@ -729,7 +729,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         auto makeDropdownBtn = [&](const char* text, const char* id, SEL_MenuHandler selector, float posY) {
-            auto spr = ButtonSprite::create(text, 130, true, "bigFont.fnt", "GJ_button_04.png", 25.0f, 0.36f);
+            auto spr = ButtonSprite::create(text, 170, true, "bigFont.fnt", "GJ_button_04.png", 30.0f, 0.44f);
             if (refW > 20.0f && refH > 10.0f) {
                 float sx = refW / spr->getContentSize().width;
                 float sy = refH / spr->getContentSize().height;
