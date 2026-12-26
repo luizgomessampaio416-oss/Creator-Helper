@@ -29,7 +29,6 @@ static bool isSpecialGameplayBlock(int id) {
 }
 
 static bool isMonsterHazardID(int id) {
-    // Monstros animados que matam (incluindo 918, 1327, 1328 e monstros da 2.1/2.2)
     if (id == 918 || id == 1327 || id == 1328 ||
         id == 1584 || (id >= 1586 && id <= 1594) ||
         (id >= 1732 && id <= 1736) || (id >= 1889 && id <= 1892) ||
@@ -78,7 +77,9 @@ static bool isAlwaysDeletedVisualTrigger(int id) {
 }
 
 static bool isCollectibleOrPixelItemID(int id) {
-    if (id == 1329 || id == 1275 || (id >= 3667 && id <= 4539)) {
+    // Exclui os primeiros contornos decorativos pretos (fechadura, escudo contorno, frasco contorno, caveira contorno)
+    // e protege a moeda (1329), chave (1275) e todos os coletaveis pixelados ate o Save (4539)
+    if (id == 1329 || id == 1275 || (id >= 3675 && id <= 4539)) {
         return true;
     }
     return false;
@@ -463,6 +464,19 @@ protected:
 
         std::vector<std::string> lines;
 
+        if (auto ui = EditorUI::get()) {
+            if (auto sel = ui->getSelectedObjects()) {
+                if (sel->count() >= 1) {
+                    if (auto firstObj = typeinfo_cast<GameObject*>(sel->objectAtIndex(0))) {
+                        lines.push_back("[Objeto Selecionado]");
+                        lines.push_back("ID: " + std::to_string(firstObj->m_objectID) +
+                                        "  |  Type: " + std::to_string(static_cast<int>(firstObj->m_objectType)));
+                        lines.push_back("------------------------------");
+                    }
+                }
+            }
+        }
+
         if (allLevelGroupCounts.empty()) {
             lines.push_back("Nenhum Group ID usado no level.");
         } else {
@@ -754,7 +768,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             }
         }
 
-        // Copia exatamente a largura, altura e escala do botao nativo SELECT ALL
         auto makeDropdownBtn = [&](const char* text, const char* id, SEL_MenuHandler selector, float posY) {
             int btnWidth = std::max(140, static_cast<int>(nativeW - 20.0f));
             float btnHeight = (nativeH > 10.0f) ? nativeH : 30.0f;
