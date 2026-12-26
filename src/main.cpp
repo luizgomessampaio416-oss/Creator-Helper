@@ -29,8 +29,12 @@ static bool isSpecialGameplayBlock(int id) {
 }
 
 static bool isShaderTrigger(int id) {
-    // Toda a faixa de Shaders (2904 a 2928), exceto Edit Song (2923) e Edit SFX (2924)
+    // Shaders classicos da 2.2 (2904 a 2928, exceto Edit Song 2923 e Edit SFX 2924)
     if (id >= 2904 && id <= 2928 && id != 2923 && id != 2924) {
+        return true;
+    }
+    // Shaders adicionados na 2.206+ (Edit Color e Split Screen: 3663 a 3666)
+    if (id >= 3663 && id <= 3666) {
         return true;
     }
     return false;
@@ -153,13 +157,15 @@ static void learnObjectTypeIfClean(GameObject* obj) {
 }
 
 static bool isKnownSolidOrSlopeID(int id) {
+    // Blocos solidos basicos, tijolos, grade, plataformas, rampas e blocos pixelados solidos (2.2)
     if ((id >= 1 && id <= 7) || (id >= 82 && id <= 84) || id == 40 || id == 41 || id == 42 ||
         (id >= 62 && id <= 68) || (id >= 69 && id <= 78) || (id >= 90 && id <= 98) ||
         (id >= 155 && id <= 159) || (id >= 180 && id <= 188) || (id >= 191 && id <= 199) ||
         (id >= 247 && id <= 254) || (id >= 280 && id <= 285) || (id >= 467 && id <= 472) ||
         (id >= 641 && id <= 659) || (id >= 675 && id <= 680) || (id >= 717 && id <= 736) ||
         (id >= 904 && id <= 914) || (id >= 1190 && id <= 1226) || (id >= 1330 && id <= 1345) ||
-        (id >= 1619 && id <= 1650) || (id >= 1715 && id <= 1731) || (id >= 1964 && id <= 2011)) {
+        (id >= 1619 && id <= 1650) || (id >= 1715 && id <= 1731) || (id >= 1964 && id <= 2011) ||
+        (id >= 3034 && id <= 3599)) {
         return true;
     }
     return false;
@@ -242,8 +248,6 @@ static std::string getTriggerFriendlyName(int id) {
         case 2922: return "Hue";
         case 2923: return "Edit Song";
         case 2924: return "Edit SFX";
-        case 2927: return "Edit Color";
-        case 2928: return "Split Screen";
         case 2999: return "Setup MG";
         case 3006: return "Area Move";
         case 3007: return "Area Rotate";
@@ -288,6 +292,8 @@ static std::string getTriggerFriendlyName(int id) {
         case 3660: return "Player Control";
         case 3661: return "Link Visible";
         case 3662: return "Gradient";
+        case 3663: return "Edit Color";
+        case 3664: return "Split Screen";
         default:   return "Trigger ID " + std::to_string(id);
     }
 }
@@ -868,16 +874,21 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             m_fields->m_cleanDecoBtn = cleanBtn;
         }
 
-        // Botoes SEL DECO e SEL LAYOUT na aba Edit
-        if (m_editButtonBar && m_editButtonBar->m_buttonArray) {
+        // Botoes SEL DECO e SEL LAYOUT dentro do menu real da aba Edit
+        CCMenu* targetEditMenu = m_editMenu;
+        if (!targetEditMenu) {
+            if (auto moveUpBtn = this->getChildByIDRecursive("move-up-btn")) {
+                targetEditMenu = typeinfo_cast<CCMenu*>(moveUpBtn->getParent());
+            }
+        }
+
+        if (targetEditMenu) {
             auto selDecoSpr = ButtonSprite::create("SEL\nDECO", 24, true, "bigFont.fnt", "GJ_button_05.png", 24.0f, 0.22f);
             selDecoSpr->setScale(0.78f);
             auto selDecoBtn = CCMenuItemSpriteExtra::create(
                 selDecoSpr, this, menu_selector(CreatorHelperEditorUI::onSelectAllDeco)
             );
             selDecoBtn->setID("select-all-deco-btn"_spr);
-            m_editButtonBar->m_buttonArray->addObject(selDecoBtn);
-            m_fields->m_selectDecoBtn = selDecoBtn;
 
             auto selLayoutSpr = ButtonSprite::create("SEL\nLAYOUT", 24, true, "bigFont.fnt", "GJ_button_01.png", 24.0f, 0.20f);
             selLayoutSpr->setScale(0.78f);
@@ -885,13 +896,29 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 selLayoutSpr, this, menu_selector(CreatorHelperEditorUI::onSelectAllLayout)
             );
             selLayoutBtn->setID("select-all-layout-btn"_spr);
-            m_editButtonBar->m_buttonArray->addObject(selLayoutBtn);
-            m_fields->m_selectLayoutBtn = selLayoutBtn;
 
-            m_editButtonBar->reloadItems(
-                GameManager::sharedState()->getIntGameVariable("0049"),
-                GameManager::sharedState()->getIntGameVariable("0050")
-            );
+            float maxX = -9999.0f;
+            float topY = -36.0f;
+            float botY = -66.0f;
+            for (auto* child : CCArrayExt<CCNode*>(targetEditMenu->getChildren())) {
+                if (!child) continue;
+                if (child->getPositionX() > maxX) maxX = child->getPositionX();
+            }
+            if (auto moveUp = targetEditMenu->getChildByID("move-up-btn")) {
+                topY = moveUp->getPositionY();
+            }
+            if (auto moveDown = targetEditMenu->getChildByID("move-down-btn")) {
+                botY = moveDown->getPositionY();
+            }
+
+            float posX = (maxX > -9000.0f) ? (maxX + 36.0f) : 165.0f;
+            selDecoBtn->setPosition({posX, topY});
+            selLayoutBtn->setPosition({posX, botY});
+
+            targetEditMenu->addChild(selDecoBtn);
+            targetEditMenu->addChild(selLayoutBtn);
+            m_fields->m_selectDecoBtn = selDecoBtn;
+            m_fields->m_selectLayoutBtn = selLayoutBtn;
         }
 
         return true;
