@@ -560,11 +560,13 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 unsigned int totalRemoved = targets->count();
                 if (totalRemoved == 0) return;
 
-                // Usa o botao nativo da lixeira do editor para deletar tudo em 1 unica operacao
+                // Seleciona e aperta diretamente o botao vermelho da lixeira do editor
                 m_fields->m_isFilteringSelection = true;
                 this->deselectAll();
                 this->selectObjects(targets, true);
-                this->onDelete(nullptr);
+                if (m_trashBtn) {
+                    m_trashBtn->activate();
+                }
                 m_fields->m_isFilteringSelection = false;
 
                 // Libera a memoria de Undo para nao crashar ao abrir o menu de Pause/Salvar
