@@ -157,7 +157,6 @@ static void learnObjectTypeIfClean(GameObject* obj) {
 }
 
 static bool isKnownSolidOrSlopeID(int id) {
-    // Blocos solidos basicos, tijolos, grade, plataformas, rampas e blocos pixelados solidos (2.2)
     if ((id >= 1 && id <= 7) || (id >= 82 && id <= 84) || id == 40 || id == 41 || id == 42 ||
         (id >= 62 && id <= 68) || (id >= 69 && id <= 78) || (id >= 90 && id <= 98) ||
         (id >= 155 && id <= 159) || (id >= 180 && id <= 188) || (id >= 191 && id <= 199) ||
@@ -875,11 +874,9 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         // Botoes SEL DECO e SEL LAYOUT dentro do menu real da aba Edit
-        CCMenu* targetEditMenu = m_editMenu;
-        if (!targetEditMenu) {
-            if (auto moveUpBtn = this->getChildByIDRecursive("move-up-btn")) {
-                targetEditMenu = typeinfo_cast<CCMenu*>(moveUpBtn->getParent());
-            }
+        CCMenu* targetEditMenu = nullptr;
+        if (auto moveUpBtn = this->getChildByIDRecursive("move-up-btn")) {
+            targetEditMenu = typeinfo_cast<CCMenu*>(moveUpBtn->getParent());
         }
 
         if (targetEditMenu) {
