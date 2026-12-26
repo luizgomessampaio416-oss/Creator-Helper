@@ -46,8 +46,10 @@ static bool isShaderTrigger(int id) {
         case 2920: // Sepia
         case 2921: // Invert Color
         case 2922: // Hue
-        case 2925: // Edit Color
-        case 2926: // Split Screen
+        case 2925: // Edit Color (alt)
+        case 2926: // Split Screen (alt)
+        case 2927: // Edit Color (2.2)
+        case 2928: // Split Screen (2.2)
             return true;
         default:
             return false;
@@ -71,8 +73,10 @@ static bool isAlwaysDeletedVisualTrigger(int id) {
         // Enter Fade / Enter Effects
         case 22: case 23: case 24: case 25: case 26: case 27: case 28:
         case 56: case 57: case 58: case 59: case 1915: case 1932:
+        case 3020: // Enter Fade (2.2)
         // Enter Tint
         case 3010: case 3015:
+        case 3021: // Enter Tint (2.2)
         // Shake
         case 1520:
         // BG Effect On / Off
@@ -93,7 +97,7 @@ static bool isGameplayObject(GameObject* obj) {
     // 1. Sempre protege StartPos (31) e blocos D, J, S, H, F
     if (id == 31 || isSpecialGameplayBlock(id)) return true;
 
-    // 2. Triggers visuais da 1a lista sempre sao considerados decoracao (apagados)
+    // 2. Triggers visuais sempre sao considerados decoracao (apagados)
     if (isAlwaysDeletedVisualTrigger(id)) return false;
 
     // 3. Triggers opcionais conforme configuracao do usuario
@@ -252,8 +256,8 @@ static std::string getTriggerFriendlyName(int id) {
         case 2922: return "Hue";
         case 2923: return "Edit Song";
         case 2924: return "Edit SFX";
-        case 2925: return "Edit Color";
-        case 2926: return "Split Screen";
+        case 2927: return "Edit Color";
+        case 2928: return "Split Screen";
         case 2999: return "Setup MG";
         case 3006: return "Area Move";
         case 3007: return "Area Rotate";
@@ -268,6 +272,8 @@ static std::string getTriggerFriendlyName(int id) {
         case 3016: return "Adv. Follow";
         case 3017: return "Edit Adv. Follow";
         case 3018: return "Re-Target Adv. Follow";
+        case 3020: return "Enter Fade";
+        case 3021: return "Enter Tint";
         case 3022: return "Teleport";
         case 3024: return "Keyframe";
         case 3029: return "Change BG";
