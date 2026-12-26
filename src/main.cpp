@@ -67,8 +67,8 @@ static bool isAlwaysDeletedVisualTrigger(int id) {
 }
 
 static bool isCollectibleOrPixelItemID(int id) {
-    // Moeda cinza (1329), chave (1275), pocoes e itens coletaveis pixelados da 2.2 (3667 a 4500)
-    if (id == 1329 || id == 1275 || (id >= 3667 && id <= 4500)) {
+    // Moeda cinza (1329), chave (1275) e toda a aba pixelada ate o icone de Save (4539)
+    if (id == 1329 || id == 1275 || (id >= 3667 && id <= 4539)) {
         return true;
     }
     return false;
@@ -323,12 +323,12 @@ static CCMenuItemToggler* findTogglerByIDs(CCNode* root, std::initializer_list<c
     return nullptr;
 }
 
-static CCMenuItem* findMenuItemContainingText(CCNode* node, const std::string& upperSubstr) {
+static CCMenuItem* findMenuItemExactUpper(CCNode* node, const std::string& exactUpper) {
     if (!node) return nullptr;
     if (auto lbl = typeinfo_cast<CCLabelBMFont*>(node)) {
         std::string str = lbl->getString();
         std::transform(str.begin(), str.end(), str.begin(), ::toupper);
-        if (str.find(upperSubstr) != std::string::npos) {
+        if (str == exactUpper) {
             CCNode* p = lbl->getParent();
             for (int i = 0; i < 6 && p; ++i) {
                 if (auto item = typeinfo_cast<CCMenuItem*>(p)) {
@@ -340,7 +340,7 @@ static CCMenuItem* findMenuItemContainingText(CCNode* node, const std::string& u
     }
     if (auto children = node->getChildren()) {
         for (auto* child : CCArrayExt<CCNode*>(children)) {
-            if (auto found = findMenuItemContainingText(child, upperSubstr)) {
+            if (auto found = findMenuItemExactUpper(child, exactUpper)) {
                 return found;
             }
         }
@@ -443,19 +443,6 @@ protected:
         m_mainLayer->addChild(summaryLbl);
 
         std::vector<std::string> lines;
-
-        if (auto ui = EditorUI::get()) {
-            if (auto sel = ui->getSelectedObjects()) {
-                if (sel->count() >= 1) {
-                    if (auto firstObj = typeinfo_cast<GameObject*>(sel->objectAtIndex(0))) {
-                        lines.push_back("[Objeto Selecionado]");
-                        lines.push_back("ID: " + std::to_string(firstObj->m_objectID) +
-                                        "  |  Type: " + std::to_string(static_cast<int>(firstObj->m_objectType)));
-                        lines.push_back("------------------------------");
-                    }
-                }
-            }
-        }
 
         if (allLevelGroupCounts.empty()) {
             lines.push_back("Nenhum Group ID usado no level.");
@@ -705,25 +692,23 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         if (!root) return;
         if (root->getChildByIDRecursive("select-all-deco-dropdown-btn"_spr)) return;
 
-        CCMenuItem* anchorItem = findMenuItemContainingText(root, "SELECT ALL");
-        if (!anchorItem) anchorItem = findMenuItemContainingText(root, "UNCHECK PORTALS");
-        if (!anchorItem) anchorItem = findMenuItemContainingText(root, "NEW GROUP");
-        if (!anchorItem) return;
+        // Procura exatamente o botao "SELECT ALL" para inserir logo abaixo dele (sem precisar rolar ate o fim!)
+        CCMenuItem* selectAllItem = findMenuItemExactUpper(root, "SELECT ALL");
+        if (!selectAllItem) return;
 
-        auto menu = typeinfo_cast<CCMenu*>(anchorItem->getParent());
+        auto menu = typeinfo_cast<CCMenu*>(selectAllItem->getParent());
         if (!menu) return;
 
-        float minY = 9999.0f;
-        float btnX = anchorItem->getPositionX();
-        float refW = anchorItem->getContentSize().width;
-        float refH = anchorItem->getContentSize().height;
+        float btnX = selectAllItem->getPositionX();
+        float selAllY = selectAllItem->getPositionY();
+        float refW = selectAllItem->getContentSize().width;
+        float refH = selectAllItem->getContentSize().height;
 
         std::vector<CCMenuItem*> verticalItems;
         for (auto* child : CCArrayExt<CCNode*>(menu->getChildren())) {
             if (auto item = typeinfo_cast<CCMenuItem*>(child)) {
                 if (std::abs(item->getPositionX() - btnX) < 12.0f) {
                     verticalItems.push_back(item);
-                    if (item->getPositionY() < minY) minY = item->getPositionY();
                 }
             }
         }
@@ -735,6 +720,13 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         float stepY = std::abs(verticalItems[0]->getPositionY() - verticalItems[1]->getPositionY());
         if (stepY < 10.0f) stepY = 27.0f;
+
+        // Empurra os botoes abaixo do SELECT ALL para abrir espaco exatamente abaixo dele
+        for (auto* item : verticalItems) {
+            if (item->getPositionY() < selAllY - 1.0f) {
+                item->setPositionY(item->getPositionY() - stepY * 2.0f);
+            }
+        }
 
         auto makeDropdownBtn = [&](const char* text, const char* id, SEL_MenuHandler selector, float posY) {
             auto spr = ButtonSprite::create(text, 130, true, "bigFont.fnt", "GJ_button_04.png", 25.0f, 0.36f);
@@ -755,20 +747,17 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             "SELECT ALL DECO",
             "select-all-deco-dropdown-btn"_spr,
             menu_selector(CreatorHelperEditorUI::onSelectAllDeco),
-            minY - stepY
+            selAllY - stepY
         );
 
         makeDropdownBtn(
             "SELECT ALL LAYOUT",
             "select-all-layout-dropdown-btn"_spr,
             menu_selector(CreatorHelperEditorUI::onSelectAllLayout),
-            minY - stepY * 2.0f
+            selAllY - stepY * 2.0f
         );
 
-        if (menu->getLayout()) {
-            menu->updateLayout();
-        }
-
+        // Atualiza a altura do ScrollLayer mantendo o topo alinhado para nao voltar
         CCNode* p = menu->getParent();
         for (int depth = 0; depth < 6 && p; ++depth) {
             if (auto scroll = typeinfo_cast<ScrollLayer*>(p)) {
@@ -777,6 +766,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 for (auto* child : CCArrayExt<CCNode*>(scroll->m_contentLayer->getChildren())) {
                     child->setPositionY(child->getPositionY() + stepY * 2.0f);
                 }
+                scroll->moveToTop();
                 break;
             }
             p = p->getParent();
