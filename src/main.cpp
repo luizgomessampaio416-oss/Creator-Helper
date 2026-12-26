@@ -29,7 +29,6 @@ static bool isSpecialGameplayBlock(int id) {
 }
 
 static bool isShaderTrigger(int id) {
-    // Toda a faixa de Shaders da 2.2 (2904 a 2928, incluindo 2923 Edit Color e 2924 Split Screen)
     if (id >= 2904 && id <= 2928) {
         return true;
     }
@@ -53,18 +52,13 @@ static bool isKeyframePointObject(int id) {
 
 static bool isAlwaysDeletedVisualTrigger(int id) {
     switch (id) {
-        // Enter Fade / Enter Effects
         case 22: case 23: case 24: case 25: case 26: case 27: case 28:
         case 56: case 57: case 58: case 59: case 1915: case 1932:
         case 3020:
-        // Enter Tint
         case 3010: case 3015:
         case 3021:
-        // Shake
         case 1520:
-        // BG Effect On / Off
         case 1818: case 1819:
-        // Show / Hide Player
         case 1612: case 1613:
             return true;
         default:
@@ -77,13 +71,10 @@ static bool isGameplayObject(GameObject* obj) {
 
     int id = obj->m_objectID;
 
-    // 1. Sempre protege StartPos (31), blocos D, J, S, H, F e os Pads especiais 2069 / 3645
     if (id == 31 || id == 2069 || id == 3645 || isSpecialGameplayBlock(id)) return true;
 
-    // 2. Triggers visuais sempre sao considerados decoracao
     if (isAlwaysDeletedVisualTrigger(id)) return false;
 
-    // 3. Triggers opcionais conforme configuracao do usuario
     if (isShaderTrigger(id)) {
         return !Mod::get()->getSettingValue<bool>("remove-shaders");
     }
@@ -97,10 +88,8 @@ static bool isGameplayObject(GameObject* obj) {
         return !Mod::get()->getSettingValue<bool>("remove-keyframe");
     }
 
-    // 4. Protege Type 40 (Jump/Gravity/Teleport Pads especiais da 2.2)
     if (static_cast<int>(obj->m_objectType) == 40) return true;
 
-    // 5. Demais objetos nativos de gameplay e triggers essenciais
     switch (obj->m_objectType) {
         case GameObjectType::Solid:
         case GameObjectType::Hazard:
@@ -159,6 +148,7 @@ static void learnObjectTypeIfClean(GameObject* obj) {
 }
 
 static bool isKnownSolidOrSlopeID(int id) {
+    // Inclui tambem os blocos/armas pixelados da 2.2 (3034 a 3599 e 3667 a 4200)
     if ((id >= 1 && id <= 7) || (id >= 82 && id <= 84) || id == 40 || id == 41 || id == 42 ||
         (id >= 62 && id <= 68) || (id >= 69 && id <= 78) || (id >= 90 && id <= 98) ||
         (id >= 155 && id <= 159) || (id >= 180 && id <= 188) || (id >= 191 && id <= 199) ||
@@ -166,7 +156,7 @@ static bool isKnownSolidOrSlopeID(int id) {
         (id >= 641 && id <= 659) || (id >= 675 && id <= 680) || (id >= 717 && id <= 736) ||
         (id >= 904 && id <= 914) || (id >= 1190 && id <= 1226) || (id >= 1330 && id <= 1345) ||
         (id >= 1619 && id <= 1650) || (id >= 1715 && id <= 1731) || (id >= 1964 && id <= 2011) ||
-        (id >= 3034 && id <= 3599) || id == 2069 || id == 3645) {
+        (id >= 3034 && id <= 3599) || (id >= 3667 && id <= 4200) || id == 2069 || id == 3645) {
         return true;
     }
     return false;
@@ -320,6 +310,30 @@ static CCMenuItemToggler* findTogglerByIDs(CCNode* root, std::initializer_list<c
         if (auto node = root->getChildByIDRecursive(id)) {
             if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
                 return toggler;
+            }
+        }
+    }
+    return nullptr;
+}
+
+static CCMenuItem* findMenuItemByLabelText(CCNode* node, const std::string& targetText) {
+    if (!node) return nullptr;
+    if (auto lbl = typeinfo_cast<CCLabelBMFont*>(node)) {
+        std::string str = lbl->getString();
+        if (str == targetText) {
+            CCNode* p = lbl->getParent();
+            for (int i = 0; i < 4 && p; ++i) {
+                if (auto item = typeinfo_cast<CCMenuItem*>(p)) {
+                    return item;
+                }
+                p = p->getParent();
+            }
+        }
+    }
+    if (auto children = node->getChildren()) {
+        for (auto* child : CCArrayExt<CCNode*>(children)) {
+            if (auto found = findMenuItemByLabelText(child, targetText)) {
+                return found;
             }
         }
     }
@@ -670,31 +684,26 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         if (!root) return;
         if (root->getChildByIDRecursive("select-all-deco-dropdown-btn"_spr)) return;
 
-        // Procura o menu suspenso da chave inglesa pelo botao uncheck-portals-btn ou select-all-btn na CCScene inteira
-        CCNode* anchorNode = root->getChildByIDRecursive("uncheck-portals-btn");
-        if (!anchorNode) anchorNode = root->getChildByIDRecursive("select-all-btn");
-        if (!anchorNode) anchorNode = root->getChildByIDRecursive("reset-unused-btn");
-        if (!anchorNode) return;
+        // Procura pelo texto do botao nativo dentro do menu da chave inglesa / pausa do editor
+        CCMenuItem* anchorItem = findMenuItemByLabelText(root, "UNCHECK PORTALS");
+        if (!anchorItem) anchorItem = findMenuItemByLabelText(root, "SELECT ALL");
+        if (!anchorItem) anchorItem = findMenuItemByLabelText(root, "RESET UNUSED");
+        if (!anchorItem) return;
 
-        auto menu = typeinfo_cast<CCMenu*>(anchorNode->getParent());
+        auto menu = typeinfo_cast<CCMenu*>(anchorItem->getParent());
         if (!menu) return;
 
-        // Encontra o menor Y e a largura padrao dos botoes da lista
         float minY = 9999.0f;
-        float btnX = anchorNode->getPositionX();
-        float refW = 140.0f;
-        float refH = 26.0f;
+        float btnX = anchorItem->getPositionX();
+        float refW = anchorItem->getContentSize().width;
+        float refH = anchorItem->getContentSize().height;
 
         std::vector<CCMenuItem*> verticalItems;
         for (auto* child : CCArrayExt<CCNode*>(menu->getChildren())) {
             if (auto item = typeinfo_cast<CCMenuItem*>(child)) {
-                if (std::abs(item->getPositionX() - btnX) < 8.0f) {
+                if (std::abs(item->getPositionX() - btnX) < 10.0f) {
                     verticalItems.push_back(item);
                     if (item->getPositionY() < minY) minY = item->getPositionY();
-                    if (item->getContentSize().width > 50.0f) {
-                        refW = item->getContentSize().width;
-                        refH = item->getContentSize().height;
-                    }
                 }
             }
         }
@@ -709,11 +718,10 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         auto makeDropdownBtn = [&](const char* text, const char* id, SEL_MenuHandler selector, float posY) {
             auto spr = ButtonSprite::create(text, 130, true, "bigFont.fnt", "GJ_button_04.png", 25.0f, 0.36f);
-            float scaleX = refW / spr->getContentSize().width;
-            float scaleY = refH / spr->getContentSize().height;
-            float finalScale = std::min(scaleX, scaleY);
-            if (finalScale > 0.3f && finalScale < 1.2f) {
-                spr->setScale(finalScale);
+            if (refW > 20.0f && refH > 10.0f) {
+                float sx = refW / spr->getContentSize().width;
+                float sy = refH / spr->getContentSize().height;
+                spr->setScale(std::min(sx, sy));
             } else {
                 spr->setScale(0.75f);
             }
@@ -737,14 +745,13 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             minY - stepY * 2.0f
         );
 
-        // Se o menu usar layout automatico do Geode, atualiza o layout e ajusta o ScrollLayer
         if (menu->getLayout()) {
             menu->updateLayout();
         }
 
-        // Ajusta o fundo ou ScrollLayer pai para caber os 2 botoes novos
+        // Expande o ScrollLayer ou fundo do menu para caber os 2 novos botoes
         CCNode* p = menu->getParent();
-        for (int depth = 0; depth < 4 && p; ++depth) {
+        for (int depth = 0; depth < 5 && p; ++depth) {
             if (auto scroll = typeinfo_cast<ScrollLayer*>(p)) {
                 auto cSize = scroll->m_contentLayer->getContentSize();
                 scroll->m_contentLayer->setContentSize({cSize.width, cSize.height + stepY * 2.0f});
@@ -752,21 +759,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                     child->setPositionY(child->getPositionY() + stepY * 2.0f);
                 }
                 break;
-            }
-            if (auto bg = typeinfo_cast<CCScale9Sprite*>(p)) {
-                auto sz = bg->getContentSize();
-                bg->setContentSize({sz.width, sz.height + stepY * 2.0f});
-                bg->setPositionY(bg->getPositionY() - stepY);
-                break;
-            }
-            for (auto* sibling : CCArrayExt<CCNode*>(p->getChildren())) {
-                if (auto bg = typeinfo_cast<CCScale9Sprite*>(sibling)) {
-                    auto sz = bg->getContentSize();
-                    bg->setContentSize({sz.width, sz.height + stepY * 2.0f});
-                    bg->setPositionY(bg->getPositionY() - stepY);
-                    depth = 99;
-                    break;
-                }
             }
             p = p->getParent();
         }
