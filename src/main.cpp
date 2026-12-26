@@ -66,6 +66,14 @@ static bool isAlwaysDeletedVisualTrigger(int id) {
     }
 }
 
+static bool isCollectibleOrPixelItemID(int id) {
+    // Moeda cinza (1329), chave (1275), pocoes e itens coletaveis pixelados da 2.2 (3667 a 4500)
+    if (id == 1329 || id == 1275 || (id >= 3667 && id <= 4500)) {
+        return true;
+    }
+    return false;
+}
+
 static bool isGameplayObject(GameObject* obj) {
     if (!obj) return true;
 
@@ -148,7 +156,6 @@ static void learnObjectTypeIfClean(GameObject* obj) {
 }
 
 static bool isKnownSolidOrSlopeID(int id) {
-    // Inclui tambem os blocos/armas pixelados da 2.2 (3034 a 3599 e 3667 a 4200)
     if ((id >= 1 && id <= 7) || (id >= 82 && id <= 84) || id == 40 || id == 41 || id == 42 ||
         (id >= 62 && id <= 68) || (id >= 69 && id <= 78) || (id >= 90 && id <= 98) ||
         (id >= 155 && id <= 159) || (id >= 180 && id <= 188) || (id >= 191 && id <= 199) ||
@@ -156,7 +163,7 @@ static bool isKnownSolidOrSlopeID(int id) {
         (id >= 641 && id <= 659) || (id >= 675 && id <= 680) || (id >= 717 && id <= 736) ||
         (id >= 904 && id <= 914) || (id >= 1190 && id <= 1226) || (id >= 1330 && id <= 1345) ||
         (id >= 1619 && id <= 1650) || (id >= 1715 && id <= 1731) || (id >= 1964 && id <= 2011) ||
-        (id >= 3034 && id <= 3599) || (id >= 3667 && id <= 4200) || id == 2069 || id == 3645) {
+        (id >= 3034 && id <= 3599) || isCollectibleOrPixelItemID(id) || id == 2069 || id == 3645) {
         return true;
     }
     return false;
@@ -316,13 +323,14 @@ static CCMenuItemToggler* findTogglerByIDs(CCNode* root, std::initializer_list<c
     return nullptr;
 }
 
-static CCMenuItem* findMenuItemByLabelText(CCNode* node, const std::string& targetText) {
+static CCMenuItem* findMenuItemContainingText(CCNode* node, const std::string& upperSubstr) {
     if (!node) return nullptr;
     if (auto lbl = typeinfo_cast<CCLabelBMFont*>(node)) {
         std::string str = lbl->getString();
-        if (str == targetText) {
+        std::transform(str.begin(), str.end(), str.begin(), ::toupper);
+        if (str.find(upperSubstr) != std::string::npos) {
             CCNode* p = lbl->getParent();
-            for (int i = 0; i < 4 && p; ++i) {
+            for (int i = 0; i < 6 && p; ++i) {
                 if (auto item = typeinfo_cast<CCMenuItem*>(p)) {
                     return item;
                 }
@@ -332,7 +340,7 @@ static CCMenuItem* findMenuItemByLabelText(CCNode* node, const std::string& targ
     }
     if (auto children = node->getChildren()) {
         for (auto* child : CCArrayExt<CCNode*>(children)) {
-            if (auto found = findMenuItemByLabelText(child, targetText)) {
+            if (auto found = findMenuItemContainingText(child, upperSubstr)) {
                 return found;
             }
         }
@@ -435,6 +443,19 @@ protected:
         m_mainLayer->addChild(summaryLbl);
 
         std::vector<std::string> lines;
+
+        if (auto ui = EditorUI::get()) {
+            if (auto sel = ui->getSelectedObjects()) {
+                if (sel->count() >= 1) {
+                    if (auto firstObj = typeinfo_cast<GameObject*>(sel->objectAtIndex(0))) {
+                        lines.push_back("[Objeto Selecionado]");
+                        lines.push_back("ID: " + std::to_string(firstObj->m_objectID) +
+                                        "  |  Type: " + std::to_string(static_cast<int>(firstObj->m_objectType)));
+                        lines.push_back("------------------------------");
+                    }
+                }
+            }
+        }
 
         if (allLevelGroupCounts.empty()) {
             lines.push_back("Nenhum Group ID usado no level.");
@@ -629,7 +650,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         if (decoObjs->count() == 0) {
-            Notification::create("Nenhuma decoracao encontrada!", NotificationIcon::Info, 1.0f)->show();
+            Notification::create("Nenhuma Deco encontrada!", NotificationIcon::Info, 1.0f)->show();
             return;
         }
 
@@ -640,7 +661,7 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
 
         this->updateButtons();
         Notification::create(
-            "Selecionados " + std::to_string(decoObjs->count()) + " objetos de decoracao!",
+            "Selecionados " + std::to_string(decoObjs->count()) + " objetos de Deco!",
             NotificationIcon::Success,
             1.0f
         )->show();
@@ -684,10 +705,9 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         if (!root) return;
         if (root->getChildByIDRecursive("select-all-deco-dropdown-btn"_spr)) return;
 
-        // Procura pelo texto do botao nativo dentro do menu da chave inglesa / pausa do editor
-        CCMenuItem* anchorItem = findMenuItemByLabelText(root, "UNCHECK PORTALS");
-        if (!anchorItem) anchorItem = findMenuItemByLabelText(root, "SELECT ALL");
-        if (!anchorItem) anchorItem = findMenuItemByLabelText(root, "RESET UNUSED");
+        CCMenuItem* anchorItem = findMenuItemContainingText(root, "SELECT ALL");
+        if (!anchorItem) anchorItem = findMenuItemContainingText(root, "UNCHECK PORTALS");
+        if (!anchorItem) anchorItem = findMenuItemContainingText(root, "NEW GROUP");
         if (!anchorItem) return;
 
         auto menu = typeinfo_cast<CCMenu*>(anchorItem->getParent());
@@ -701,13 +721,13 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         std::vector<CCMenuItem*> verticalItems;
         for (auto* child : CCArrayExt<CCNode*>(menu->getChildren())) {
             if (auto item = typeinfo_cast<CCMenuItem*>(child)) {
-                if (std::abs(item->getPositionX() - btnX) < 10.0f) {
+                if (std::abs(item->getPositionX() - btnX) < 12.0f) {
                     verticalItems.push_back(item);
                     if (item->getPositionY() < minY) minY = item->getPositionY();
                 }
             }
         }
-        if (verticalItems.size() < 3) return;
+        if (verticalItems.size() < 2) return;
 
         std::sort(verticalItems.begin(), verticalItems.end(), [](auto* a, auto* b) {
             return a->getPositionY() > b->getPositionY();
@@ -749,9 +769,8 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             menu->updateLayout();
         }
 
-        // Expande o ScrollLayer ou fundo do menu para caber os 2 novos botoes
         CCNode* p = menu->getParent();
-        for (int depth = 0; depth < 5 && p; ++depth) {
+        for (int depth = 0; depth < 6 && p; ++depth) {
             if (auto scroll = typeinfo_cast<ScrollLayer*>(p)) {
                 auto cSize = scroll->m_contentLayer->getContentSize();
                 scroll->m_contentLayer->setContentSize({cSize.width, cSize.height + stepY * 2.0f});
@@ -781,15 +800,15 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         if (count == 0) {
-            Notification::create("Nenhuma decoracao para apagar!", NotificationIcon::Info, 1.2f)->show();
+            Notification::create("Nenhuma Deco para apagar!", NotificationIcon::Info, 1.2f)->show();
             return;
         }
 
-        std::string msg = "Deseja apagar <cy>" + std::to_string(count) + "</c> objetos de decoracao?\n"
+        std::string msg = "Deseja apagar <cy>" + std::to_string(count) + "</c> objetos de Deco?\n"
                           "(Gameplay" + std::string(preserveNoTouch ? " e blocos NoTouch" : "") + " serao mantidos)";
 
         geode::createQuickPopup(
-            "Limpar Decoracao",
+            "Limpar Deco",
             msg,
             "Cancelar", "Apagar",
             [this, preserveNoTouch](auto*, bool btn2) {
