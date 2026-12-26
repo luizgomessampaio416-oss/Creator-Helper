@@ -23,9 +23,94 @@ static bool isActualTriggerID(int id) {
     return id != 31;
 }
 
+static bool isSpecialGameplayBlock(int id) {
+    // Letras D (1755), J (1813), S (1829), H (1859), F (2866)
+    return id == 1755 || id == 1813 || id == 1829 || id == 1859 || id == 2866;
+}
+
+static bool isShaderTrigger(int id) {
+    switch (id) {
+        case 2904: // Shader
+        case 2905: // Shock Wave
+        case 2907: // Shock Line
+        case 2909: // Glitch
+        case 2910: // Chromatic
+        case 2911: // Chromatic Glitch
+        case 2912: // Pixelate
+        case 2913: // Lens Circle
+        case 2914: // Radial Blur
+        case 2915: // Motion Blur
+        case 2916: // Bulge
+        case 2917: // Pinch
+        case 2919: // Gray Scale
+        case 2920: // Sepia
+        case 2921: // Invert Color
+        case 2922: // Hue
+        case 2925: // Edit Color
+        case 2926: // Split Screen
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool isGradientTrigger(int id) {
+    return id == 2903 || id == 3662;
+}
+
+static bool isCounterLabelObject(int id) {
+    return id == 1615;
+}
+
+static bool isKeyframePointObject(int id) {
+    return id == 3032;
+}
+
+static bool isAlwaysDeletedVisualTrigger(int id) {
+    switch (id) {
+        // Enter Fade / Enter Effects
+        case 22: case 23: case 24: case 25: case 26: case 27: case 28:
+        case 56: case 57: case 58: case 59: case 1915: case 1932:
+        // Enter Tint
+        case 3010: case 3015:
+        // Shake
+        case 1520:
+        // BG Effect On / Off
+        case 1818: case 1819:
+        // Show / Hide Player
+        case 1612: case 1613:
+            return true;
+        default:
+            return false;
+    }
+}
+
 static bool isGameplayObject(GameObject* obj) {
     if (!obj) return true;
 
+    int id = obj->m_objectID;
+
+    // 1. Sempre protege StartPos (31) e blocos D, J, S, H, F
+    if (id == 31 || isSpecialGameplayBlock(id)) return true;
+
+    // 2. Triggers visuais da 1a lista sempre sao considerados decoracao (apagados)
+    if (isAlwaysDeletedVisualTrigger(id)) return false;
+
+    // 3. Triggers opcionais conforme configuracao do usuario
+    if (isShaderTrigger(id)) {
+        return !Mod::get()->getSettingValue<bool>("remove-shaders");
+    }
+    if (isGradientTrigger(id)) {
+        return !Mod::get()->getSettingValue<bool>("remove-gradient");
+    }
+    if (isCounterLabelObject(id)) {
+        return !Mod::get()->getSettingValue<bool>("remove-counter");
+    }
+    if (isKeyframePointObject(id)) {
+        return !Mod::get()->getSettingValue<bool>("remove-keyframe");
+    }
+
+    // 4. Demais objetos nativos de gameplay e triggers essenciais
     switch (obj->m_objectType) {
         case GameObjectType::Solid:
         case GameObjectType::Hazard:
@@ -74,8 +159,6 @@ static bool isGameplayObject(GameObject* obj) {
         default:
             break;
     }
-
-    if (obj->m_objectID == 31) return true;
 
     return false;
 }
@@ -150,8 +233,8 @@ static std::string getTriggerFriendlyName(int id) {
         case 2899: return "Options";
         case 2900: return "Enable Trail";
         case 2901: return "Disable Trail";
-        case 2903: return "BG Speed";
-        case 2904: return "MG Speed";
+        case 2903: return "Gradient";
+        case 2904: return "Shader";
         case 2905: return "Shock Wave";
         case 2907: return "Shock Line";
         case 2909: return "Glitch";
@@ -169,6 +252,8 @@ static std::string getTriggerFriendlyName(int id) {
         case 2922: return "Hue";
         case 2923: return "Edit Song";
         case 2924: return "Edit SFX";
+        case 2925: return "Edit Color";
+        case 2926: return "Split Screen";
         case 2999: return "Setup MG";
         case 3006: return "Area Move";
         case 3007: return "Area Rotate";
@@ -560,7 +645,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 unsigned int totalRemoved = targets->count();
                 if (totalRemoved == 0) return;
 
-                // Seleciona e aperta diretamente o botao vermelho da lixeira do editor
                 m_fields->m_isFilteringSelection = true;
                 this->deselectAll();
                 this->selectObjects(targets, true);
@@ -569,7 +653,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 }
                 m_fields->m_isFilteringSelection = false;
 
-                // Libera a memoria de Undo para nao crashar ao abrir o menu de Pause/Salvar
                 if (m_editorLayer->m_undoObjects) {
                     m_editorLayer->m_undoObjects->removeAllObjects();
                 }
