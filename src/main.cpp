@@ -9,6 +9,7 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#include <typeinfo>
 
 using namespace geode::prelude;
 
@@ -29,30 +30,40 @@ static bool isSpecialGameplayBlock(int id) {
 }
 
 static bool isMonsterHazardID(int id) {
-    // Libera os contornos decorativos (1588 e 1590) para serem apagados como Deco
+    // Libera contornos decorativos (1588 e 1590); faixa 3646-3659 ja foi removida pois sao Type 7 (Deco)
     if (id == 1588 || id == 1590) return false;
 
     if (id == 918 || id == 1327 || id == 1328 ||
         id == 1584 || (id >= 1586 && id <= 1594) ||
         (id >= 1732 && id <= 1736) || (id >= 1889 && id <= 1892) ||
-        (id >= 2012 && id <= 2014) || (id >= 3646 && id <= 3659)) {
+        (id >= 2012 && id <= 2014)) {
         return true;
     }
     return false;
 }
 
 static bool isShaderTrigger(int id) {
+    // 2925 e Camera Mode (protegido); 3663 e Percent (protegido)
+    if (id == 2925 || id == 3663) return false;
+
     if (id >= 2904 && id <= 2928) {
         return true;
     }
-    if (id >= 3663 && id <= 3666) {
+    if (id >= 3664 && id <= 3666) {
         return true;
     }
     return false;
 }
 
-static bool isGradientTrigger(int id) {
-    return id == 2903 || id == 3662;
+static bool isRealGradientObject(GameObject* obj) {
+    if (!obj) return false;
+    if (obj->m_objectID == 2903) return true;
+    if (obj->m_objectID == 3662) {
+        // ID 3662 e compartilhado entre Gradient e Link Visible; verifica a classe real para proteger Link Visible
+        std::string clsName = typeid(*obj).name();
+        return clsName.find("Gradient") != std::string::npos;
+    }
+    return false;
 }
 
 static bool isCounterLabelObject(int id) {
@@ -63,15 +74,28 @@ static bool isKeyframePointObject(int id) {
     return id == 3032;
 }
 
+static bool isPhysicalAreaTrigger(int id) {
+    // Area Move (3006), Area Rotate (3007), Area Scale (3008) e suas versoes Edit Area (3011, 3012, 3013)
+    return id == 3006 || id == 3007 || id == 3008 ||
+           id == 3011 || id == 3012 || id == 3013;
+}
+
 static bool isAlwaysDeletedVisualTrigger(int id) {
     switch (id) {
+        // Efeitos visuais antigos e de entrada
         case 22: case 23: case 24: case 25: case 26: case 27: case 28:
-        case 56: case 57: case 58: case 59: case 1915: case 1932:
-        case 3020:
-        case 3010: case 3015:
-        case 3021:
+        case 56: case 57: case 58: case 59: case 1915:
+        // Color triggers (atual 899 e antigos separados: BG 29, GRND 30, Line 104, Obj 105, 3DL 744, GRND2 900, Line 915)
+        case 29: case 30: case 104: case 105: case 744: case 899: case 900: case 915:
+        // Pulse (1006) e Alpha (1007)
+        case 1006: case 1007:
+        // Area Fade/Tint e Enter Fade/Tint
+        case 3009: case 3010: case 3014: case 3015:
+        case 3020: case 3021:
+        // Shake, BG/GR/MG Change, Hide/Show Player
         case 1520:
         case 1818: case 1819:
+        case 3029: case 3030: case 3031:
         case 1612: case 1613:
             return true;
         default:
@@ -80,8 +104,7 @@ static bool isAlwaysDeletedVisualTrigger(int id) {
 }
 
 static bool isCollectibleOrPixelItemID(int id) {
-    // Exclui os primeiros contornos decorativos pretos (fechadura, escudo contorno, frasco contorno, caveira contorno)
-    // e protege a moeda (1329), chave (1275) e todos os coletaveis pixelados ate o Save (4539)
+    // Protege moeda (1329), chave (1275) e todos os coletaveis pixelados ate o Save (4539)
     if (id == 1329 || id == 1275 || (id >= 3675 && id <= 4539)) {
         return true;
     }
@@ -93,8 +116,10 @@ static bool isGameplayObject(GameObject* obj) {
 
     int id = obj->m_objectID;
 
-    // 1. Sempre protege StartPos (31), letras D/J/S/H/F, Pads especiais (2069/3645) e monstros que matam
-    if (id == 31 || id == 2069 || id == 3645 || isSpecialGameplayBlock(id) || isMonsterHazardID(id)) {
+    // 1. Sempre protege StartPos (31), letras D/J/S/H/F, Pads especiais (2069/3645), Player Control (1932),
+    // Percent (3663), triggers fisicos de Area e monstros que matam
+    if (id == 31 || id == 2069 || id == 3645 || id == 1932 || id == 3663 ||
+        isSpecialGameplayBlock(id) || isMonsterHazardID(id) || isPhysicalAreaTrigger(id)) {
         return true;
     }
 
@@ -105,7 +130,7 @@ static bool isGameplayObject(GameObject* obj) {
     if (isShaderTrigger(id)) {
         return !Mod::get()->getSettingValue<bool>("remove-shaders");
     }
-    if (isGradientTrigger(id)) {
+    if (isRealGradientObject(obj)) {
         return !Mod::get()->getSettingValue<bool>("remove-gradient");
     }
     if (isCounterLabelObject(id)) {
@@ -213,6 +238,7 @@ static std::string getTriggerFriendlyName(int id) {
     switch (id) {
         case 29:   return "Color (BG)";
         case 30:   return "Color (Ground)";
+        case 104:  return "Color (Line Old)";
         case 105:  return "Color (Obj)";
         case 744:  return "Color (3DL)";
         case 899:  return "Color";
@@ -240,7 +266,7 @@ static std::string getTriggerFriendlyName(int id) {
         case 1913: return "Zoom Camera";
         case 1914: return "Static Camera";
         case 1916: return "Offset Camera";
-        case 1932: return "Enter Effect";
+        case 1932: return "Player Control";
         case 1934: return "Song";
         case 1935: return "TimeWarp";
         case 2015: return "Rotate Gameplay";
@@ -269,6 +295,7 @@ static std::string getTriggerFriendlyName(int id) {
         case 2922: return "Hue";
         case 2923: return "Edit Color";
         case 2924: return "Split Screen";
+        case 2925: return "Camera Mode";
         case 2999: return "Setup MG";
         case 3006: return "Area Move";
         case 3007: return "Area Rotate";
@@ -312,7 +339,8 @@ static std::string getTriggerFriendlyName(int id) {
         case 3642: return "Force Block";
         case 3660: return "Player Control";
         case 3661: return "Link Visible";
-        case 3662: return "Gradient";
+        case 3662: return "Gradient / Link Vis";
+        case 3663: return "Percent";
         default:   return "Trigger ID " + std::to_string(id);
     }
 }
@@ -441,7 +469,8 @@ protected:
         for (auto* obj : CCArrayExt<GameObject*>(lel->m_objects)) {
             if (!obj) continue;
 
-            if (obj->m_objectType == GameObjectType::Modifier && isActualTriggerID(obj->m_objectID)) {
+            int objType = static_cast<int>(obj->m_objectType);
+            if ((obj->m_objectType == GameObjectType::Modifier || objType == 45) && isActualTriggerID(obj->m_objectID)) {
                 totalTriggers++;
                 triggerCounts[getTriggerFriendlyName(obj->m_objectID)]++;
             }
@@ -467,14 +496,16 @@ protected:
 
         std::vector<std::string> lines;
 
-        if (auto ui = EditorUI::get()) {
-            if (auto sel = ui->getSelectedObjects()) {
-                if (sel->count() >= 1) {
-                    if (auto firstObj = typeinfo_cast<GameObject*>(sel->objectAtIndex(0))) {
-                        lines.push_back("[Objeto Selecionado]");
-                        lines.push_back("ID: " + std::to_string(firstObj->m_objectID) +
-                                        "  |  Type: " + std::to_string(static_cast<int>(firstObj->m_objectType)));
-                        lines.push_back("------------------------------");
+        if (Mod::get()->getSettingValue<bool>("show-object-debug")) {
+            if (auto ui = EditorUI::get()) {
+                if (auto sel = ui->getSelectedObjects()) {
+                    if (sel->count() >= 1) {
+                        if (auto firstObj = typeinfo_cast<GameObject*>(sel->objectAtIndex(0))) {
+                            lines.push_back("[Objeto Selecionado]");
+                            lines.push_back("ID: " + std::to_string(firstObj->m_objectID) +
+                                            "  |  Type: " + std::to_string(static_cast<int>(firstObj->m_objectType)));
+                            lines.push_back("------------------------------");
+                        }
                     }
                 }
             }
