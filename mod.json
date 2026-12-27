@@ -59,6 +59,12 @@
 			"description": "Apaga os Keyframe Points ao limpar decoracao (desative se o level usar plataformas animadas).",
 			"type": "bool",
 			"default": false
+		},
+		"show-object-debug": {
+			"name": "Mostrar ID e Type do Objeto",
+			"description": "Exibe o ID e o Type do objeto selecionado no topo do popup de informacoes (util para debug e atualizacoes).",
+			"type": "bool",
+			"default": false
 		}
 	}
 }
