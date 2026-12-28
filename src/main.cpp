@@ -30,12 +30,12 @@ static bool isSpecialGameplayBlock(int id) {
 }
 
 static bool isMonsterHazardID(int id) {
-    // Libera contornos decorativos (1588 e 1590); faixa 3646-3659 ja foi removida pois sao Type 7 (Deco)
-    if (id == 1588 || id == 1590) return false;
-
+    // Mantem apenas os IDs exclusivos de monstros reais que matam;
+    // itens Type 7 (1586, 1588, 1590-1593, 1889-1892, 3646-3659) ficam livres para serem apagados como Deco,
+    // enquanto monstros animados reais continuam protegidos pelo Type 47 (AnimatedHazard) ou Type 2 (Hazard).
     if (id == 918 || id == 1327 || id == 1328 ||
-        id == 1584 || (id >= 1586 && id <= 1594) ||
-        (id >= 1732 && id <= 1736) || (id >= 1889 && id <= 1892) ||
+        id == 1584 || id == 1587 || id == 1589 || id == 1594 ||
+        (id >= 1732 && id <= 1736) ||
         (id >= 2012 && id <= 2014)) {
         return true;
     }
@@ -116,9 +116,9 @@ static bool isGameplayObject(GameObject* obj) {
 
     int id = obj->m_objectID;
 
-    // 1. Sempre protege StartPos (31), letras D/J/S/H/F, Pads especiais (2069/3645), Player Control (1932),
-    // Percent (3663), triggers fisicos de Area e monstros que matam
-    if (id == 31 || id == 2069 || id == 3645 || id == 1932 || id == 3663 ||
+    // 1. Sempre protege StartPos (31), Portal de Teleporte Laranja (2064), Pads especiais (2069/3645),
+    // Player Control (1932), Percent (3663), letras D/J/S/H/F, triggers fisicos de Area e monstros que matam
+    if (id == 31 || id == 2064 || id == 2069 || id == 3645 || id == 1932 || id == 3663 ||
         isSpecialGameplayBlock(id) || isMonsterHazardID(id) || isPhysicalAreaTrigger(id)) {
         return true;
     }
@@ -211,7 +211,7 @@ static bool isKnownSolidOrSlopeID(int id) {
         (id >= 904 && id <= 914) || (id >= 1190 && id <= 1226) || (id >= 1330 && id <= 1345) ||
         (id >= 1619 && id <= 1650) || (id >= 1715 && id <= 1731) || (id >= 1964 && id <= 2011) ||
         (id >= 3034 && id <= 3599) || isCollectibleOrPixelItemID(id) || isMonsterHazardID(id) ||
-        id == 2069 || id == 3645) {
+        id == 2064 || id == 2069 || id == 3645) {
         return true;
     }
     return false;
@@ -827,13 +827,15 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
             selAllY - stepY * 2.0f
         );
 
+        // Aumenta a area de rolagem com folga extra para os ultimos botoes (Uncheck Portals / Select All High Detail)
         CCNode* p = menu->getParent();
         for (int depth = 0; depth < 6 && p; ++depth) {
             if (auto scroll = typeinfo_cast<ScrollLayer*>(p)) {
+                float extraScroll = stepY * 2.6f + 16.0f;
                 auto cSize = scroll->m_contentLayer->getContentSize();
-                scroll->m_contentLayer->setContentSize({cSize.width, cSize.height + stepY * 2.0f});
+                scroll->m_contentLayer->setContentSize({cSize.width, cSize.height + extraScroll});
                 for (auto* child : CCArrayExt<CCNode*>(scroll->m_contentLayer->getChildren())) {
-                    child->setPositionY(child->getPositionY() + stepY * 2.0f);
+                    child->setPositionY(child->getPositionY() + extraScroll);
                 }
                 scroll->moveToTop();
                 break;
@@ -859,15 +861,19 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         }
 
         if (count == 0) {
-            Notification::create("Nenhuma Deco para apagar!", NotificationIcon::Info, 1.2f)->show();
+            Notification::create("Nenhuma decoracao encontrada!", NotificationIcon::Info, 1.2f)->show();
             return;
         }
 
-        std::string msg = "Deseja apagar <cy>" + std::to_string(count) + "</c> objetos de Deco?\n"
-                          "(Gameplay" + std::string(preserveNoTouch ? " e blocos NoTouch" : "") + " serao mantidos)";
+        std::string objWord = (count == 1) ? "objeto" : "objetos";
+        std::string keepText = preserveNoTouch
+            ? "(O layout e os blocos NoTouch serao mantidos)"
+            : "(Apenas a decoracao sera removida)";
+
+        std::string msg = "Deseja apagar <cy>" + std::to_string(count) + "</c> " + objWord + " de decoracao?\n" + keepText;
 
         geode::createQuickPopup(
-            "Limpar Deco",
+            "Limpar Decoracao",
             msg,
             "Cancelar", "Apagar",
             [this, preserveNoTouch](auto*, bool btn2) {
@@ -900,8 +906,9 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
                 }
 
                 this->updateButtons();
+                std::string removedWord = (totalRemoved == 1) ? "objeto removido!" : "objetos removidos!";
                 Notification::create(
-                    "Apagados " + std::to_string(totalRemoved) + " objetos!",
+                    std::to_string(totalRemoved) + " " + removedWord,
                     NotificationIcon::Success,
                     1.2f
                 )->show();
