@@ -8,8 +8,6 @@
 #include <string>
 #include <vector>
 #include <algorithm>
-#include <cmath>
-#include <typeinfo>
 
 using namespace geode::prelude;
 
@@ -18,220 +16,9 @@ static bool g_forceSelectFilterActive = false;
 
 static std::set<GameObject*> g_tracedOutCameras;
 static std::set<GameObject*> g_tracedInObjects;
-static std::map<int, bool> s_knownGameplayIDs;
 
 static bool isActualTriggerID(int id) {
     return id != 31;
-}
-
-static bool isSpecialGameplayBlock(int id) {
-    // Letras D (1755), J (1813), S (1829), H (1859), F (2866)
-    return id == 1755 || id == 1813 || id == 1829 || id == 1859 || id == 2866;
-}
-
-static bool isMonsterHazardID(int id) {
-    // Mantem apenas os IDs exclusivos de monstros reais que matam;
-    // itens Type 7 (1586, 1588, 1590-1593, 1889-1892, 3646-3659) ficam livres para serem apagados como Deco,
-    // enquanto monstros animados reais continuam protegidos pelo Type 47 (AnimatedHazard) ou Type 2 (Hazard).
-    if (id == 918 || id == 1327 || id == 1328 ||
-        id == 1584 || id == 1587 || id == 1589 || id == 1594 ||
-        (id >= 1732 && id <= 1736) ||
-        (id >= 2012 && id <= 2014)) {
-        return true;
-    }
-    return false;
-}
-
-static bool isShaderTrigger(int id) {
-    // 2925 e Camera Mode (protegido); 3663 e Percent (protegido)
-    if (id == 2925 || id == 3663) return false;
-
-    if (id >= 2904 && id <= 2928) {
-        return true;
-    }
-    if (id >= 3664 && id <= 3666) {
-        return true;
-    }
-    return false;
-}
-
-static bool isRealGradientObject(GameObject* obj) {
-    if (!obj) return false;
-    if (obj->m_objectID == 2903) return true;
-    if (obj->m_objectID == 3662) {
-        // ID 3662 e compartilhado entre Gradient e Link Visible; verifica a classe real para proteger Link Visible
-        std::string clsName = typeid(*obj).name();
-        return clsName.find("Gradient") != std::string::npos;
-    }
-    return false;
-}
-
-static bool isCounterLabelObject(int id) {
-    return id == 1615;
-}
-
-static bool isKeyframePointObject(int id) {
-    return id == 3032;
-}
-
-static bool isPhysicalAreaTrigger(int id) {
-    // Area Move (3006), Area Rotate (3007), Area Scale (3008) e suas versoes Edit Area (3011, 3012, 3013)
-    return id == 3006 || id == 3007 || id == 3008 ||
-           id == 3011 || id == 3012 || id == 3013;
-}
-
-static bool isAlwaysDeletedVisualTrigger(int id) {
-    switch (id) {
-        // Efeitos visuais antigos e de entrada
-        case 22: case 23: case 24: case 25: case 26: case 27: case 28:
-        case 56: case 57: case 58: case 59: case 1915:
-        // Color triggers (atual 899 e antigos separados: BG 29, GRND 30, Line 104, Obj 105, 3DL 744, GRND2 900, Line 915)
-        case 29: case 30: case 104: case 105: case 744: case 899: case 900: case 915:
-        // Pulse (1006) e Alpha (1007)
-        case 1006: case 1007:
-        // Area Fade/Tint e Enter Fade/Tint
-        case 3009: case 3010: case 3014: case 3015:
-        case 3020: case 3021:
-        // Shake, BG/GR/MG Change, Hide/Show Player
-        case 1520:
-        case 1818: case 1819:
-        case 3029: case 3030: case 3031:
-        case 1612: case 1613:
-            return true;
-        default:
-            return false;
-    }
-}
-
-static bool isCollectibleOrPixelItemID(int id) {
-    // Protege moeda (1329), chave (1275) e todos os coletaveis pixelados ate o Save (4539)
-    if (id == 1329 || id == 1275 || (id >= 3675 && id <= 4539)) {
-        return true;
-    }
-    return false;
-}
-
-static bool isGameplayObject(GameObject* obj) {
-    if (!obj) return true;
-
-    int id = obj->m_objectID;
-
-    // 1. Sempre protege StartPos (31), Portal de Teleporte Laranja (2064), Pads especiais (2069/3645),
-    // Player Control (1932), Percent (3663), letras D/J/S/H/F, triggers fisicos de Area e monstros que matam
-    if (id == 31 || id == 2064 || id == 2069 || id == 3645 || id == 1932 || id == 3663 ||
-        isSpecialGameplayBlock(id) || isMonsterHazardID(id) || isPhysicalAreaTrigger(id)) {
-        return true;
-    }
-
-    // 2. Triggers visuais sempre sao considerados Deco
-    if (isAlwaysDeletedVisualTrigger(id)) return false;
-
-    // 3. Triggers opcionais conforme configuracao do usuario
-    if (isShaderTrigger(id)) {
-        return !Mod::get()->getSettingValue<bool>("remove-shaders");
-    }
-    if (isRealGradientObject(obj)) {
-        return !Mod::get()->getSettingValue<bool>("remove-gradient");
-    }
-    if (isCounterLabelObject(id)) {
-        return !Mod::get()->getSettingValue<bool>("remove-counter");
-    }
-    if (isKeyframePointObject(id)) {
-        return !Mod::get()->getSettingValue<bool>("remove-keyframe");
-    }
-
-    // 4. Protege Type 40 (Pads especiais da 2.2) e Type 47 (AnimatedHazard / monstros que matam)
-    int objType = static_cast<int>(obj->m_objectType);
-    if (objType == 40 || objType == 47) return true;
-
-    // 5. Demais objetos nativos de gameplay e triggers essenciais
-    switch (obj->m_objectType) {
-        case GameObjectType::Solid:
-        case GameObjectType::Hazard:
-        case GameObjectType::InverseGravityPortal:
-        case GameObjectType::NormalGravityPortal:
-        case GameObjectType::ShipPortal:
-        case GameObjectType::CubePortal:
-        case GameObjectType::YellowJumpPad:
-        case GameObjectType::PinkJumpPad:
-        case GameObjectType::GravityPad:
-        case GameObjectType::YellowJumpRing:
-        case GameObjectType::PinkJumpRing:
-        case GameObjectType::GravityRing:
-        case GameObjectType::InverseMirrorPortal:
-        case GameObjectType::NormalMirrorPortal:
-        case GameObjectType::BallPortal:
-        case GameObjectType::RegularSizePortal:
-        case GameObjectType::MiniSizePortal:
-        case GameObjectType::UfoPortal:
-        case GameObjectType::Modifier:
-        case GameObjectType::Breakable:
-        case GameObjectType::SecretCoin:
-        case GameObjectType::DualPortal:
-        case GameObjectType::SoloPortal:
-        case GameObjectType::Slope:
-        case GameObjectType::WavePortal:
-        case GameObjectType::RobotPortal:
-        case GameObjectType::TeleportPortal:
-        case GameObjectType::GreenRing:
-        case GameObjectType::Collectible:
-        case GameObjectType::UserCoin:
-        case GameObjectType::DropRing:
-        case GameObjectType::SpiderPortal:
-        case GameObjectType::RedJumpPad:
-        case GameObjectType::RedJumpRing:
-        case GameObjectType::CustomRing:
-        case GameObjectType::DashRing:
-        case GameObjectType::GravityDashRing:
-        case GameObjectType::CollisionObject:
-        case GameObjectType::SwingPortal:
-        case GameObjectType::GravityTogglePortal:
-        case GameObjectType::SpiderOrb:
-        case GameObjectType::SpiderPad:
-        case GameObjectType::TeleportOrb:
-            return true;
-        default:
-            break;
-    }
-
-    return false;
-}
-
-static void learnObjectTypeIfClean(GameObject* obj) {
-    if (!obj || obj->m_isNoTouch) return;
-    s_knownGameplayIDs[obj->m_objectID] = isGameplayObject(obj);
-}
-
-static bool isKnownSolidOrSlopeID(int id) {
-    if ((id >= 1 && id <= 7) || (id >= 82 && id <= 84) || id == 40 || id == 41 || id == 42 ||
-        (id >= 62 && id <= 68) || (id >= 69 && id <= 78) || (id >= 90 && id <= 98) ||
-        (id >= 155 && id <= 159) || (id >= 180 && id <= 188) || (id >= 191 && id <= 199) ||
-        (id >= 247 && id <= 254) || (id >= 280 && id <= 285) || (id >= 467 && id <= 472) ||
-        (id >= 641 && id <= 659) || (id >= 675 && id <= 680) || (id >= 717 && id <= 736) ||
-        (id >= 904 && id <= 914) || (id >= 1190 && id <= 1226) || (id >= 1330 && id <= 1345) ||
-        (id >= 1619 && id <= 1650) || (id >= 1715 && id <= 1731) || (id >= 1964 && id <= 2011) ||
-        (id >= 3034 && id <= 3599) || isCollectibleOrPixelItemID(id) || isMonsterHazardID(id) ||
-        id == 2064 || id == 2069 || id == 3645) {
-        return true;
-    }
-    return false;
-}
-
-static bool isStructuralNoTouchBlock(GameObject* obj) {
-    if (!obj || !obj->m_isNoTouch) return false;
-
-    auto it = s_knownGameplayIDs.find(obj->m_objectID);
-    if (it != s_knownGameplayIDs.end()) {
-        return it->second;
-    }
-
-    return isKnownSolidOrSlopeID(obj->m_objectID);
-}
-
-static bool isLayoutOrGameplayItem(GameObject* obj, bool preserveNoTouch) {
-    if (!obj) return true;
-    if (preserveNoTouch && isStructuralNoTouchBlock(obj)) return true;
-    return isGameplayObject(obj);
 }
 
 static std::string getTriggerFriendlyName(int id) {
@@ -368,31 +155,6 @@ static CCMenuItemToggler* findTogglerByIDs(CCNode* root, std::initializer_list<c
         if (auto node = root->getChildByIDRecursive(id)) {
             if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
                 return toggler;
-            }
-        }
-    }
-    return nullptr;
-}
-
-static CCMenuItem* findMenuItemExactUpper(CCNode* node, const std::string& exactUpper) {
-    if (!node) return nullptr;
-    if (auto lbl = typeinfo_cast<CCLabelBMFont*>(node)) {
-        std::string str = lbl->getString();
-        std::transform(str.begin(), str.end(), str.begin(), ::toupper);
-        if (str == exactUpper) {
-            CCNode* p = lbl->getParent();
-            for (int i = 0; i < 6 && p; ++i) {
-                if (auto item = typeinfo_cast<CCMenuItem*>(p)) {
-                    return item;
-                }
-                p = p->getParent();
-            }
-        }
-    }
-    if (auto children = node->getChildren()) {
-        for (auto* child : CCArrayExt<CCNode*>(children)) {
-            if (auto found = findMenuItemExactUpper(child, exactUpper)) {
-                return found;
             }
         }
     }
@@ -590,7 +352,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         CCMenuItemSpriteExtra* m_previewBtn = nullptr;
         CCMenuItemSpriteExtra* m_filterBtn = nullptr;
         CCMenuItemSpriteExtra* m_triggerInfoBtn = nullptr;
-        CCMenuItemSpriteExtra* m_cleanDecoBtn = nullptr;
         bool m_isFilteringSelection = false;
     };
 
@@ -685,235 +446,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         if (auto popup = TriggerInfoPopup::create()) {
             popup->show();
         }
-    }
-
-    void onSelectAllDeco(CCObject*) {
-        if (!m_editorLayer || !m_editorLayer->m_objects) return;
-
-        bool preserveNoTouch = Mod::get()->getSettingValue<bool>("preserve-notouch");
-        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
-            learnObjectTypeIfClean(obj);
-        }
-
-        auto decoObjs = CCArray::create();
-        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
-            if (!obj) continue;
-            if (!isLayoutOrGameplayItem(obj, preserveNoTouch)) {
-                decoObjs->addObject(obj);
-            }
-        }
-
-        if (decoObjs->count() == 0) {
-            Notification::create("Nenhuma Deco encontrada!", NotificationIcon::Info, 1.0f)->show();
-            return;
-        }
-
-        m_fields->m_isFilteringSelection = true;
-        this->deselectAll();
-        this->selectObjects(decoObjs, true);
-        m_fields->m_isFilteringSelection = false;
-
-        this->updateButtons();
-        Notification::create(
-            "Selecionados " + std::to_string(decoObjs->count()) + " objetos de Deco!",
-            NotificationIcon::Success,
-            1.0f
-        )->show();
-    }
-
-    void onSelectAllLayout(CCObject*) {
-        if (!m_editorLayer || !m_editorLayer->m_objects) return;
-
-        bool preserveNoTouch = Mod::get()->getSettingValue<bool>("preserve-notouch");
-        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
-            learnObjectTypeIfClean(obj);
-        }
-
-        auto layoutObjs = CCArray::create();
-        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
-            if (!obj) continue;
-            if (isLayoutOrGameplayItem(obj, preserveNoTouch)) {
-                layoutObjs->addObject(obj);
-            }
-        }
-
-        if (layoutObjs->count() == 0) {
-            Notification::create("Nenhum objeto de layout encontrado!", NotificationIcon::Info, 1.0f)->show();
-            return;
-        }
-
-        m_fields->m_isFilteringSelection = true;
-        this->deselectAll();
-        this->selectObjects(layoutObjs, true);
-        m_fields->m_isFilteringSelection = false;
-
-        this->updateButtons();
-        Notification::create(
-            "Selecionados " + std::to_string(layoutObjs->count()) + " objetos de layout!",
-            NotificationIcon::Success,
-            1.0f
-        )->show();
-    }
-
-    void injectSelectButtonsInDropdown(CCNode* root) {
-        if (!root) return;
-        if (root->getChildByIDRecursive("select-all-deco-dropdown-btn"_spr)) return;
-
-        CCMenuItem* selectAllItem = findMenuItemExactUpper(root, "SELECT ALL");
-        if (!selectAllItem) return;
-
-        auto menu = typeinfo_cast<CCMenu*>(selectAllItem->getParent());
-        if (!menu) return;
-
-        float btnX = selectAllItem->getPositionX();
-        float selAllY = selectAllItem->getPositionY();
-
-        float nativeScale = 1.0f;
-        float nativeW = 180.0f;
-        float nativeH = 30.0f;
-        if (auto itemExtra = typeinfo_cast<CCMenuItemSpriteExtra*>(selectAllItem)) {
-            if (auto norm = itemExtra->getNormalImage()) {
-                nativeScale = norm->getScale();
-                nativeW = norm->getContentSize().width;
-                nativeH = norm->getContentSize().height;
-            }
-        }
-
-        std::vector<CCMenuItem*> verticalItems;
-        for (auto* child : CCArrayExt<CCNode*>(menu->getChildren())) {
-            if (auto item = typeinfo_cast<CCMenuItem*>(child)) {
-                if (std::abs(item->getPositionX() - btnX) < 12.0f) {
-                    verticalItems.push_back(item);
-                }
-            }
-        }
-        if (verticalItems.size() < 2) return;
-
-        std::sort(verticalItems.begin(), verticalItems.end(), [](auto* a, auto* b) {
-            return a->getPositionY() > b->getPositionY();
-        });
-
-        float stepY = std::abs(verticalItems[0]->getPositionY() - verticalItems[1]->getPositionY());
-        if (stepY < 10.0f) stepY = 27.0f;
-
-        for (auto* item : verticalItems) {
-            if (item->getPositionY() < selAllY - 1.0f) {
-                item->setPositionY(item->getPositionY() - stepY * 2.0f);
-            }
-        }
-
-        auto makeDropdownBtn = [&](const char* text, const char* id, SEL_MenuHandler selector, float posY) {
-            int btnWidth = std::max(140, static_cast<int>(nativeW - 20.0f));
-            float btnHeight = (nativeH > 10.0f) ? nativeH : 30.0f;
-            auto spr = ButtonSprite::create(text, btnWidth, true, "bigFont.fnt", "GJ_button_04.png", btnHeight, 0.50f);
-            spr->setScale(nativeScale);
-            auto btn = CCMenuItemSpriteExtra::create(spr, this, selector);
-            btn->setID(id);
-            btn->setPosition({btnX, posY});
-            menu->addChild(btn);
-        };
-
-        makeDropdownBtn(
-            "SELECT ALL DECO",
-            "select-all-deco-dropdown-btn"_spr,
-            menu_selector(CreatorHelperEditorUI::onSelectAllDeco),
-            selAllY - stepY
-        );
-
-        makeDropdownBtn(
-            "SELECT ALL LAYOUT",
-            "select-all-layout-dropdown-btn"_spr,
-            menu_selector(CreatorHelperEditorUI::onSelectAllLayout),
-            selAllY - stepY * 2.0f
-        );
-
-        // Aumenta a area de rolagem com folga extra para os ultimos botoes (Uncheck Portals / Select All High Detail)
-        CCNode* p = menu->getParent();
-        for (int depth = 0; depth < 6 && p; ++depth) {
-            if (auto scroll = typeinfo_cast<ScrollLayer*>(p)) {
-                float extraScroll = stepY * 2.6f + 16.0f;
-                auto cSize = scroll->m_contentLayer->getContentSize();
-                scroll->m_contentLayer->setContentSize({cSize.width, cSize.height + extraScroll});
-                for (auto* child : CCArrayExt<CCNode*>(scroll->m_contentLayer->getChildren())) {
-                    child->setPositionY(child->getPositionY() + extraScroll);
-                }
-                scroll->moveToTop();
-                break;
-            }
-            p = p->getParent();
-        }
-    }
-
-    void onCleanDecoConfirm(CCObject*) {
-        if (!m_editorLayer || !m_editorLayer->m_objects) return;
-
-        bool preserveNoTouch = Mod::get()->getSettingValue<bool>("preserve-notouch");
-
-        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
-            learnObjectTypeIfClean(obj);
-        }
-
-        int count = 0;
-        for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
-            if (!obj) continue;
-            if (isLayoutOrGameplayItem(obj, preserveNoTouch)) continue;
-            count++;
-        }
-
-        if (count == 0) {
-            Notification::create("Nenhuma decoracao encontrada!", NotificationIcon::Info, 1.2f)->show();
-            return;
-        }
-
-        std::string objWord = (count == 1) ? "objeto" : "objetos";
-        std::string keepText = preserveNoTouch
-            ? "(O layout e os blocos NoTouch serao mantidos)"
-            : "(Apenas a decoracao sera removida)";
-
-        std::string msg = "Deseja apagar <cy>" + std::to_string(count) + "</c> " + objWord + " de decoracao?\n" + keepText;
-
-        geode::createQuickPopup(
-            "Limpar Decoracao",
-            msg,
-            "Cancelar", "Apagar",
-            [this, preserveNoTouch](auto*, bool btn2) {
-                if (!btn2) return;
-                if (!m_editorLayer || !m_editorLayer->m_objects) return;
-
-                auto targets = CCArray::create();
-                for (auto* obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
-                    if (!obj) continue;
-                    if (isLayoutOrGameplayItem(obj, preserveNoTouch)) continue;
-                    targets->addObject(obj);
-                }
-
-                unsigned int totalRemoved = targets->count();
-                if (totalRemoved == 0) return;
-
-                m_fields->m_isFilteringSelection = true;
-                this->deselectAll();
-                this->selectObjects(targets, true);
-                if (m_trashBtn) {
-                    m_trashBtn->activate();
-                }
-                m_fields->m_isFilteringSelection = false;
-
-                if (m_editorLayer->m_undoObjects) {
-                    m_editorLayer->m_undoObjects->removeAllObjects();
-                }
-                if (m_editorLayer->m_redoObjects) {
-                    m_editorLayer->m_redoObjects->removeAllObjects();
-                }
-
-                this->updateButtons();
-                std::string removedWord = (totalRemoved == 1) ? "objeto removido!" : "objetos removidos!";
-                Notification::create(
-                    std::to_string(totalRemoved) + " " + removedWord,
-                    NotificationIcon::Success,
-                    1.2f
-                )->show();
-            }
-        );
     }
 
     CCArray* filterObjectsArray(CCArray* objs) {
@@ -1022,37 +554,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
         m_fields->m_filterBtn = filterBtn;
         updateFilterButtonVisual();
 
-        if (m_deleteMenu) {
-            auto cleanSpr = ButtonSprite::create("CLEAN\nDECO", 24, true, "bigFont.fnt", "GJ_button_06.png", 24.0f, 0.22f);
-            cleanSpr->setScale(0.78f);
-            auto cleanBtn = CCMenuItemSpriteExtra::create(
-                cleanSpr, this, menu_selector(CreatorHelperEditorUI::onCleanDecoConfirm)
-            );
-            cleanBtn->setID("clean-deco-btn"_spr);
-
-            CCPoint targetPos = {23.0f, -66.0f};
-            if (auto delStartPos = m_deleteMenu->getChildByID("delete-all-startpos-btn")) {
-                targetPos.y = delStartPos->getPositionY();
-            }
-            if (auto layoutModeBtn = m_deleteMenu->getChildByIDRecursive("raydeeux.layoutmodeforeditor/layout-mode-btn")) {
-                targetPos.x = layoutModeBtn->getPositionX();
-            } else {
-                float maxX = -9999.0f;
-                float minY = 9999.0f;
-                for (auto* child : CCArrayExt<CCNode*>(m_deleteMenu->getChildren())) {
-                    if (!child) continue;
-                    if (child->getPositionX() > maxX) maxX = child->getPositionX();
-                    if (child->getPositionY() < minY) minY = child->getPositionY();
-                }
-                if (maxX > -9000.0f) targetPos.x = maxX;
-                if (minY < 9000.0f) targetPos.y = minY;
-            }
-
-            cleanBtn->setPosition(targetPos);
-            m_deleteMenu->addChild(cleanBtn);
-            m_fields->m_cleanDecoBtn = cleanBtn;
-        }
-
         return true;
     }
 
@@ -1060,7 +561,6 @@ class $modify(CreatorHelperEditorUI, EditorUI) {
     void selectObject(GameObject* obj, bool ignoreFilters) {
         if (obj) {
             g_capturedCustomFilterID = obj->m_objectID;
-            learnObjectTypeIfClean(obj);
         }
         EditorUI::selectObject(obj, ignoreFilters);
         this->refreshPreviewCheckboxFromSelection();
@@ -1137,12 +637,6 @@ class $modify(CreatorHelperEditorLayer, LevelEditorLayer) {
         LevelEditorLayer::updateVisibility(dt);
 
         syncIndividualTracesIfOpen();
-
-        if (auto scene = CCDirector::sharedDirector()->getRunningScene()) {
-            if (auto ui = static_cast<CreatorHelperEditorUI*>(m_editorUI)) {
-                ui->injectSelectButtonsInDropdown(scene);
-            }
-        }
 
         bool isTesting = (m_playbackMode != PlaybackMode::Not);
 
